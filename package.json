@@ -18,7 +18,7 @@
       "deepmerge-ts": "8.0.0",
       "zod": "4.6.6",
       "minimatch": "11.0.1",
-      "dompurify": "3.4.18",
+      "dompurify": "3.5.0",
       "katex": "0.19.1",
       "glob@>=9.0.0 <=14.0.1": "14.0.6",
       "deepmerge": "npm:@stackline/deepmerge@1.1.0"
@@ -84,7 +84,7 @@
     "cronstrue": "^3.41.0",
     "crypto-js": "^4.2.0",
     "date-fns": "^4.4.0",
-    "dompurify": "^3.4.18",
+    "dompurify": "^3.5.0",
     "email-normalizer": "^1.0.0",
     "emojilib": "^4.0.3",
     "figlet": "^1.12.0",
