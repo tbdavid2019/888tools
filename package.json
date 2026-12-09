@@ -20,10 +20,13 @@
       "minimatch": "11.0.10",
       "dompurify": "3.5.1",
       "katex": "0.19.1",
-      "glob@>=9.0.0 <=14.0.1": "14.0.6",
       "@intlify/shared": "11.4.27",
       "@intlify/core-base": "11.4.27",
-      "deepmerge": "npm:@stackline/deepmerge@1.1.0"
+      "deepmerge": "npm:@stackline/deepmerge@1.1.0",
+      "glob": "14.0.6",
+      "cross-spawn": "7.1.1",
+      "terser": "5.51.3",
+      "node-forge": "1.4.4"
     },
     "neverBuiltDependencies": [
       "onnxruntime-node"
@@ -113,7 +116,7 @@
     "monaco-editor": "^0.57.0",
     "naive-ui": "^2.45.3",
     "netmask": "^2.1.1",
-    "node-forge": "^1.4.3",
+    "node-forge": "^1.4.4",
     "onnxruntime-web": "^1.21.0",
     "opencc-js": "^1.4.2",
     "oui-data": "^2.1.60",
