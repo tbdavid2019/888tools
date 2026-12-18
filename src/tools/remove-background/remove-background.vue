@@ -1,231 +1,327 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from 'vue';
-import { useDropZone } from '@vueuse/core';
-import { removeBackground, type Config } from '@imgly/background-removal';
+import type { Config } from '@imgly/background-removal';
+import { removeBackground } from '@imgly/background-removal';
+import { Download, Eye, EyeOff, FileZip, Trash } from '@vicons/tabler';
 import { useMessage } from 'naive-ui';
-import { Download, Trash, Eye, EyeOff, Upload } from '@vicons/tabler';
+import { removeBackgroundWithModnet } from '@/services/image/ai';
+import {
+  canvasToBlob,
+  createCanvas,
+  downloadBlob,
+  downloadZip,
+  get2dContext,
+  getBaseName,
+  isSupportedImageFile,
+  loadImageFromBlob,
+} from '@/services/image/canvas';
 
-// Config for imgly
-const config: Config = {
+interface BgImageItem {
+  id: string;
+  name: string;
+  file: File;
+  originalUrl: string;
+  cutoutBlob: Blob | null;
+  outputUrl: string | null;
+  outputBlob: Blob | null;
+  status: 'idle' | 'processing' | 'done' | 'error';
+  progress: number;
+  statusText: string;
+}
+
+const { t } = useI18n();
+const message = useMessage();
+
+const engine = ref<'isnet' | 'modnet'>('isnet');
+const bgMode = ref<'transparent' | 'solid'>('transparent');
+const bgColor = ref('#ffffff');
+const showOriginal = ref(false);
+const isZipping = ref(false);
+const items = ref<BgImageItem[]>([]);
+
+const engineOptions = computed(() => [
+  {
+    label: t('tools.remove-background.engines.isnet'),
+    value: 'isnet',
+  },
+  {
+    label: t('tools.remove-background.engines.modnet'),
+    value: 'modnet',
+  },
+]);
+
+const doneItems = computed(() =>
+  items.value.filter(item => item.status === 'done' && item.outputBlob !== null),
+);
+
+const imglyConfig: Config = {
   device: 'gpu',
   model: 'isnet',
   output: {
     format: 'image/png',
     quality: 1,
   },
-  progress: (key: string, current: number, total: number) => {
-    // Optional: could handle detailed progress here
-  },
 };
 
-type ImageItem = {
-  id: string;
-  name: string;
-  original: string; // data URL
-  processed: string | null; // object URL
-  processedBlob: Blob | null;
-  status: 'idle' | 'processing' | 'done' | 'error';
-  progress: number; // 0-100
-};
+function generateId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
 
-const items = ref<ImageItem[]>([]);
-const showOriginal = ref(false); // Toggle between original and processed
-const processingAll = ref(false);
-const message = useMessage();
-const dropZoneRef = ref<HTMLElement | null>(null);
+async function applyBackground(cutoutBlob: Blob): Promise<Blob> {
+  if (bgMode.value === 'transparent') {
+    return cutoutBlob;
+  }
+  const loaded = await loadImageFromBlob(cutoutBlob);
+  try {
+    const canvas = createCanvas(loaded.width, loaded.height);
+    const ctx = get2dContext(canvas);
+    ctx.fillStyle = bgColor.value;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(loaded.img, 0, 0);
+    return await canvasToBlob(canvas, 'image/png');
+  }
+  finally {
+    loaded.revoke();
+  }
+}
 
-const generateId = () => Math.random().toString(36).substring(2, 9);
+async function refreshOutputs(): Promise<void> {
+  for (const item of items.value) {
+    if (!item.cutoutBlob) {
+      continue;
+    }
+    const finalBlob = await applyBackground(item.cutoutBlob);
+    if (item.outputUrl) {
+      URL.revokeObjectURL(item.outputUrl);
+    }
+    item.outputBlob = finalBlob;
+    item.outputUrl = URL.createObjectURL(finalBlob);
+  }
+}
 
-const processItem = async (item: ImageItem) => {
-  if (item.status === 'processing' || item.status === 'done') return;
-
+async function processItem(item: BgImageItem): Promise<void> {
+  if (item.status === 'processing') {
+    return;
+  }
   item.status = 'processing';
   item.progress = 0;
+  item.statusText = '';
 
   try {
-    // Convert data URL to Blob
-    const res = await fetch(item.original);
-    const blob = await res.blob();
+    let cutoutBlob: Blob;
+    if (engine.value === 'modnet') {
+      const canvas = await removeBackgroundWithModnet(item.file, (update) => {
+        if (update.percent !== undefined) {
+          item.progress = update.percent;
+        }
+        item.statusText = update.stage === 'downloading'
+          ? t('tools.remove-background.downloadingModel')
+          : update.stage === 'inferring'
+            ? t('tools.remove-background.inferring')
+            : '';
+      });
+      cutoutBlob = await canvasToBlob(canvas, 'image/png');
+    }
+    else {
+      cutoutBlob = await removeBackground(item.file, {
+        ...imglyConfig,
+        progress: (_key: string, current: number, total: number) => {
+          if (total > 0) {
+            item.progress = Math.round((current / total) * 100);
+          }
+        },
+      });
+    }
 
-    // Remove background
-    // Note: This might fetch WASM files from CDN by default if not locally hosted.
-    // Ideally we should configure publicPath, but default CDN fits 'client-side' requirement for now.
-    const resultBlob = await removeBackground(blob, {
-      ...config,
-      progress: (key: string, current: number, total: number) => {
-        // Heuristic progress since library gives bytes
-        if (total > 0) item.progress = Math.round((current / total) * 100);
-      },
-    });
-
-    item.processedBlob = resultBlob;
-    item.processed = URL.createObjectURL(resultBlob);
+    item.cutoutBlob = cutoutBlob;
+    const finalBlob = await applyBackground(cutoutBlob);
+    if (item.outputUrl) {
+      URL.revokeObjectURL(item.outputUrl);
+    }
+    item.outputBlob = finalBlob;
+    item.outputUrl = URL.createObjectURL(finalBlob);
     item.status = 'done';
     item.progress = 100;
-  } catch (err: any) {
+    item.statusText = '';
+  }
+  catch (err) {
     console.error('Processing failed:', err);
     item.status = 'error';
-    message.error(`Failed to process ${item.name}: ${err.message}`);
+    item.statusText = '';
+    message.error(`${item.name}: ${err instanceof Error
+      ? err.message
+      : 'Failed'}`);
   }
-};
+}
 
-const onFilesDrop = async (files: File[] | null) => {
-  if (!files || files.length === 0) return;
+async function handleFilesUpload(files: File[]): Promise<void> {
+  const imageFiles = files.filter(file => isSupportedImageFile(file));
+  if (imageFiles.length === 0) {
+    return;
+  }
 
-  for (const file of files) {
-    const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp|gif|svg)$/i.test(file.name);
-    if (!isImage) continue;
-
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const id = generateId();
-      const newItem: ImageItem = {
-        id,
-        name: file.name,
-        original: e.target?.result as string,
-        processed: null,
-        processedBlob: null,
-        status: 'idle',
-        progress: 0,
-      };
-      items.value.push(newItem);
-      // Auto process
-      processItem(newItem);
+  for (const file of imageFiles) {
+    const item: BgImageItem = {
+      id: generateId(),
+      name: file.name,
+      file,
+      originalUrl: URL.createObjectURL(file),
+      cutoutBlob: null,
+      outputUrl: null,
+      outputBlob: null,
+      status: 'idle',
+      progress: 0,
+      statusText: '',
     };
-    reader.readAsDataURL(file);
-  }
-};
-
-const isOverDropZone = ref(false);
-let dragCounter = 0;
-
-function onDragEnter(e: DragEvent) {
-  e.preventDefault();
-  dragCounter++;
-  isOverDropZone.value = true;
-}
-
-function onDragOver(e: DragEvent) {
-  e.preventDefault();
-  if (e.dataTransfer) {
-    e.dataTransfer.dropEffect = 'copy';
+    items.value.push(item);
+    processItem(item);
   }
 }
 
-function onDragLeave(e: DragEvent) {
-  e.preventDefault();
-  dragCounter--;
-  if (dragCounter <= 0) {
-    dragCounter = 0;
-    isOverDropZone.value = false;
+function downloadItem(item: BgImageItem): void {
+  if (!item.outputBlob) {
+    return;
+  }
+  downloadBlob(item.outputBlob, `${getBaseName(item.name)}_nobg.png`);
+}
+
+async function downloadAllZip(): Promise<void> {
+  if (doneItems.value.length === 0) {
+    return;
+  }
+  isZipping.value = true;
+  try {
+    const entries = doneItems.value.map(item => ({
+      blob: item.outputBlob!,
+      name: `${getBaseName(item.name)}_nobg.png`,
+    }));
+    await downloadZip(entries, 'removed-background.zip');
+  }
+  finally {
+    isZipping.value = false;
   }
 }
 
-function onDrop(e: DragEvent) {
-  e.preventDefault();
-  dragCounter = 0;
-  isOverDropZone.value = false;
-  if (e.dataTransfer?.files) {
-    onFilesDrop(Array.from(e.dataTransfer.files));
+function removeItem(id: string): void {
+  const idx = items.value.findIndex(item => item.id === id);
+  if (idx === -1) {
+    return;
+  }
+  const [removed] = items.value.splice(idx, 1);
+  URL.revokeObjectURL(removed.originalUrl);
+  if (removed.outputUrl) {
+    URL.revokeObjectURL(removed.outputUrl);
   }
 }
 
-const handleFileSelect = (e: Event) => {
-  const input = e.target as HTMLInputElement;
-  if (input.files) {
-    onFilesDrop(Array.from(input.files));
+function clearAll(): void {
+  for (const item of items.value) {
+    URL.revokeObjectURL(item.originalUrl);
+    if (item.outputUrl) {
+      URL.revokeObjectURL(item.outputUrl);
+    }
   }
-  input.value = ''; // Reset
-};
-
-const downloadItem = (item: ImageItem) => {
-  if (!item.processed || !item.processedBlob) return;
-  const link = document.createElement('a');
-  link.href = item.processed;
-  const nameParts = item.name.split('.');
-  const name = nameParts.slice(0, -1).join('.') + '_nobg.png';
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-};
-
-const removeItem = (id: string) => {
-  const idx = items.value.findIndex((i) => i.id === id);
-  if (idx !== -1) {
-    const item = items.value[idx];
-    if (item.processed) URL.revokeObjectURL(item.processed);
-    items.value.splice(idx, 1);
-  }
-};
-
-const clearAll = () => {
-  items.value.forEach((item) => {
-    if (item.processed) URL.revokeObjectURL(item.processed);
-  });
   items.value = [];
-};
+}
 
-onUnmounted(() => {
+watch([bgMode, bgColor], () => {
+  if (items.value.some(item => item.cutoutBlob !== null)) {
+    refreshOutputs();
+  }
+});
+
+onBeforeUnmount(() => {
   clearAll();
 });
 </script>
 
 <template>
-  <div class="remove-bg-tool">
-    <div
-      ref="dropZoneRef"
-      class="drop-zone"
-      :class="{ 'is-drag-over': isOverDropZone }"
-      @click="($refs.fileInput as HTMLInputElement)?.click()"
-      @dragenter="onDragEnter"
-      @dragover.prevent="onDragOver"
-      @dragleave="onDragLeave"
-      @drop.prevent="onDrop"
-    >
-      <div class="upload-content">
-        <n-icon size="48" :component="Upload" />
-        <p>Click or Drop images here</p>
-        <p class="sub-text">Supports PNG, JPG, WEBP</p>
+  <div class="flex flex-col gap-4">
+    <c-card>
+      <div class="flex flex-wrap items-end gap-4">
+        <div class="min-w-240px flex-1">
+          <div class="mb-1 text-sm font-medium">
+            {{ t('tools.remove-background.modelLabel') }}
+          </div>
+          <n-select v-model:value="engine" :options="engineOptions" />
+        </div>
+        <div class="min-w-180px">
+          <div class="mb-1 text-sm font-medium">
+            {{ t('tools.remove-background.backgroundLabel') }}
+          </div>
+          <n-radio-group v-model:value="bgMode" size="medium">
+            <n-radio-button value="transparent">
+              {{ t('tools.remove-background.transparent') }}
+            </n-radio-button>
+            <n-radio-button value="solid">
+              {{ t('tools.remove-background.solidColor') }}
+            </n-radio-button>
+          </n-radio-group>
+        </div>
+        <div v-if="bgMode === 'solid'" class="w-140px">
+          <div class="mb-1 text-sm font-medium">
+            {{ t('tools.remove-background.colorLabel') }}
+          </div>
+          <n-color-picker v-model:value="bgColor" :modes="['hex']" :show-alpha="false" />
+        </div>
       </div>
-      <input ref="fileInput" type="file" multiple accept="image/*,.png,.jpg,.jpeg,.webp,.bmp" class="hidden-input" @change="handleFileSelect" />
-    </div>
+    </c-card>
 
-    <div v-if="items.length > 0" class="controls">
-      <n-button @click="showOriginal = !showOriginal">
+    <c-file-upload
+      multiple
+      accept="image/*,.png,.jpg,.jpeg,.webp,.bmp"
+      :title="t('tools.remove-background.dropTitle')"
+      @files-upload="handleFilesUpload"
+    />
+
+    <div v-if="items.length > 0" class="flex flex-wrap justify-end gap-2">
+      <c-button @click="showOriginal = !showOriginal">
         <template #icon>
           <n-icon :component="showOriginal ? EyeOff : Eye" />
         </template>
-        {{ showOriginal ? 'Show Result' : 'Show Original' }}
-      </n-button>
-      <n-button @click="clearAll" type="error" ghost>
+        {{ showOriginal ? t('tools.remove-background.showResult') : t('tools.remove-background.showOriginal') }}
+      </c-button>
+      <c-button
+        v-if="doneItems.length > 1"
+        type="primary"
+        :loading="isZipping"
+        @click="downloadAllZip"
+      >
+        <template #icon>
+          <n-icon :component="FileZip" />
+        </template>
+        {{ t('tools.remove-background.downloadZip', { count: doneItems.length }) }}
+      </c-button>
+      <c-button type="error" secondary @click="clearAll">
         <template #icon>
           <n-icon :component="Trash" />
         </template>
-        Clear All
-      </n-button>
+        {{ t('tools.remove-background.clearAll') }}
+      </c-button>
     </div>
 
     <div v-if="items.length > 0" class="image-grid">
-      <n-card v-for="item in items" :key="item.id" size="small" class="image-card">
-        <div class="image-wrapper">
+      <n-card v-for="item in items" :key="item.id" size="small">
+        <div class="image-wrapper" :class="{ 'bg-checker': !showOriginal && bgMode === 'transparent' }">
           <img
-            :src="showOriginal ? item.original : item.processed || item.original"
+            :src="showOriginal ? item.originalUrl : item.outputUrl || item.originalUrl"
             class="preview-image"
-            :class="{ 'opacity-50': item.status === 'processing', 'bg-checker': !showOriginal }"
-          />
-
+            :class="{ 'opacity-50': item.status === 'processing' }"
+            :alt="item.name"
+          >
           <div v-if="item.status === 'processing'" class="loading-overlay">
             <n-spin size="medium" />
-            <span>{{ item.progress }}%</span>
+            <span class="mt-2 text-xs">{{ item.statusText || `${item.progress}%` }}</span>
           </div>
-
-          <div v-if="item.status === 'error'" class="error-overlay">Failed</div>
+          <div v-if="item.status === 'error'" class="error-overlay">
+            {{ t('tools.remove-background.failed') }}
+          </div>
         </div>
 
-        <div class="card-footer">
-          <div class="file-name" :title="item.name">{{ item.name }}</div>
-          <div class="actions">
+        <div class="mt-2.5">
+          <div class="mb-1.5 truncate text-xs font-medium" :title="item.name">
+            {{ item.name }}
+          </div>
+          <div class="flex items-center justify-between">
             <n-button
               size="tiny"
               secondary
@@ -233,11 +329,15 @@ onUnmounted(() => {
               :disabled="item.status !== 'done'"
               @click="downloadItem(item)"
             >
-              <template #icon><n-icon :component="Download" /></template>
-              Download
+              <template #icon>
+                <n-icon :component="Download" />
+              </template>
+              {{ t('tools.remove-background.download') }}
             </n-button>
             <n-button size="tiny" quaternary circle type="error" @click="removeItem(item.id)">
-              <template #icon><n-icon :component="Trash" /></template>
+              <template #icon>
+                <n-icon :component="Trash" />
+              </template>
             </n-button>
           </div>
         </div>
@@ -247,76 +347,30 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.drop-zone {
-  border: 2px dashed var(--n-border-color);
-  border-radius: 8px;
-  padding: 40px;
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.3s;
-  background-color: var(--n-color-modal);
-  margin-bottom: 20px;
-}
-
-.drop-zone:hover,
-.drop-zone.is-drag-over {
-  border-color: var(--n-primary-color);
-  background-color: rgba(var(--n-primary-color-rgb), 0.1);
-}
-
-.upload-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  color: var(--n-text-color-3);
-  pointer-events: none;
-}
-
-.sub-text {
-  font-size: var(--type-caption);
-  opacity: 0.8;
-}
-
-.hidden-input {
-  display: none;
-}
-
-.controls {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-bottom: 15px;
-}
-
 .image-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 15px;
 }
 
 .image-wrapper {
   position: relative;
   aspect-ratio: 1;
-  border-radius: 4px;
+  border-radius: 6px;
   overflow: hidden;
-  background-color: #f0f0f0;
+  background-color: #f4f4f5;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-/* Checkerboard pattern for transparent background */
 .bg-checker {
   background-image: linear-gradient(45deg, #ccc 25%, transparent 25%),
-    linear-gradient(-45deg, #ccc 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #ccc 75%),
+    linear-gradient(-45deg, #ccc 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #ccc 75%),
     linear-gradient(-45deg, transparent 75%, #ccc 75%);
   background-size: 20px 20px;
-  background-position:
-    0 0,
-    0 10px,
-    10px -10px,
-    -10px 0px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
 }
 
 .preview-image {
@@ -329,30 +383,12 @@ onUnmounted(() => {
 .error-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.78);
+  color: #111827;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: black;
-  font-weight: bold;
-}
-
-.card-footer {
-  margin-top: 10px;
-}
-
-.file-name {
-  font-size: var(--type-caption);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-bottom: 5px;
-}
-
-.actions {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  font-weight: 600;
 }
 </style>

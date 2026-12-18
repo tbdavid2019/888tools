@@ -97,6 +97,7 @@
     "figue": "^3.3.0",
     "fonteditor-core": "^2.6.3",
     "fuse.js": "^7.5.0",
+    "gifenc": "^1.0.3",
     "heic2any": "^0.0.4",
     "highlight.js": "^11.12.0",
     "html5-qrcode": "^2.3.8",

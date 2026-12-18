@@ -642,11 +642,50 @@ tools:
 
   remove-background:
     title: 圖片去背
-    description: 自動移除圖片背景，純前端本地運算保護隱私。
+    description: 自動移除圖片背景，支援多模型切換、純色替換與批量 ZIP 下載，純前端本地運算保護隱私。
+    engines:
+      isnet: ISNet（通用主體，WebGPU）
+      modnet: MODNet（人像髮絲優化，Apache-2.0，約 25MB WASM）
+    downloadingModel: 模型下載中…
+    inferring: 去背運算中…
+    modelLabel: 去背模型
+    backgroundLabel: 輸出背景
+    transparent: 透明背景
+    solidColor: 純色背景
+    colorLabel: 背景顏色
+    dropTitle: 拖放一張或多張圖片到這裡，或點擊選擇
+    showResult: 顯示去背結果
+    showOriginal: 顯示原圖
+    downloadZip: 全部打包 ZIP ({count})
+    clearAll: 全部清除
+    failed: 處理失敗
+    download: 下載
 
   image-compression:
     title: 圖片壓縮
-    description: 壓縮圖片（PNG, JPG, WEBP）並支援畫質調整與前後對比。
+    description: 支援多圖批量壓縮、限制最大寬度、轉換格式（WebP / JPEG / PNG / AVIF）與拖曳前後對比，可打包 ZIP 下載。
+    formats:
+      original: 保持原格式
+      avifUnsupported: AVIF（目前瀏覽器不支援編碼）
+    invalidFile: 請上傳有效的圖片檔案
+    dropTitle: 拖放一張或多張圖片到這裡（支援 PNG、JPG、WebP、AVIF、HEIC）
+    settings: 壓縮設定
+    format: 輸出格式
+    quality: 畫質
+    maxWidth: 最大寬度
+    noLimit: 不限制
+    exifNote: 經 Canvas 重新編碼會自動移除 EXIF 與 GPS 等隱私中繼資料。
+    originalTotal: 原始總大小
+    compressedTotal: 壓縮後總大小
+    download: 下載
+    downloadZip: 全部打包 ZIP ({count})
+    clearAll: 全部清除
+    preview: 前後對比預覽
+    compressed: 壓縮後
+    original: 原圖
+    batchList: 批量佇列（{count} 張）
+    processing: 處理中…
+    failed: 失敗
 
   file-type-detector:
     title: 檔案格式分析器
@@ -1039,3 +1078,172 @@ tools:
   data-deidentification:
     title: 文件個資去識別化
     description: 純前端處理、資料不離電腦的文件去識別化工具。支援 PDF/Word/Excel/TXT，自動偵測台灣與國際個資、遮罩預覽、人工覆核、CSV 編碼表可還原。
+  image-upscaler:
+    title: AI 高清放大 (2×)
+    description: 使用 Swin2SR（Apache-2.0）在瀏覽器本地將圖片放大 2 倍，圖片不上傳。
+    decodeError: 無法解析此圖片
+    loadingRuntime: 載入 AI 推論引擎中…
+    downloadingModel: 下載 Swin2SR 模型中（{percent}%）…
+    inferring: 本地放大推論中（大圖會需要較久時間）…
+    completed: 放大完成
+    modelInfo: 採用 Swin2SR lightweight x2（Apache-2.0，約 7.7MB）於瀏覽器 WASM 本地推論，圖片不會離開您的裝置。
+    dropTitle: 拖放圖片到這裡進行 2× AI 放大
+    upscaleBtn: 開始放大 2×
+    download: 下載 PNG
+    clear: 清除
+    largeWarning: 圖片長邊超過 1024px，本地 2× 推論耗時與記憶體需求會明顯增加，建議先縮圖或裁切。
+  id-photo-maker:
+    title: 證件照換底製作
+    description: AI 自動去背後替換白/藍/紅/自訂純色底，裁切 1吋、2吋、護照等 300dpi 證件尺寸並支援 4×6 沖洗排版。
+    sizes:
+      1inch: 1 吋（2.5×3.5cm）
+      2inch: 2 吋（3.5×4.5cm）
+      passport: 身分證 / 護照（3.5×4.5cm）
+      headshot: 大頭照
+      square2x2: 美簽 / 正方 2×2 吋
+    engines:
+      modnet: MODNet（人像優化，Apache-2.0，約 25MB WASM）
+      isnet: ISNet（通用主體，WebGPU）
+    processing: 正在執行人像去背…
+    downloadingModel: 下載去背模型中（{percent}%）…
+    inferring: 人像分割推論中…
+    ready: 已完成去背，微調縮放與位移無須重新推論。
+    dropTitle: 拖放正面人像照片到這裡，或點擊選擇
+    settings: 證件照設定
+    modelLabel: 去背模型
+    sizeLabel: 證件尺寸（300dpi）
+    bgLabel: 背景顏色
+    colors:
+      white: 白底
+      blue: 藍底
+      red: 紅底
+      gray: 淺灰
+    scaleLabel: 人物縮放
+    offsetXLabel: 左右位移
+    offsetYLabel: 上下位移
+    rerun: 重新去背
+    downloadSingle: 下載單張證件照
+    downloadSheet: 下載 4×6 沖洗排版
+    clear: 清除
+    preview: 成品預覽
+  gif-maker:
+    title: GIF 動圖製作
+    description: 支援多張圖片序列合成 GIF 或截取影片片段轉成 GIF 動圖，全部瀏覽器本地編碼不上傳。
+    needTwoImages: 至少需要 2 張圖片才能合成 GIF
+    preparingFrames: 準備影格中…
+    encodingFrame: 編碼第 {current}/{total} 幀…
+    completed: GIF 製作完成
+    capturingFrames: 擷取影片影格中…
+    capturingFrame: 擷取影格 {current}/{total}…
+    tabs:
+      images: 圖片合成 GIF
+      video: 影片轉 GIF
+    dropImages: 拖放多張圖片到這裡（依順序合成動圖）
+    delayMs: 每幀間隔 (ms)
+    widthPx: 輸出寬度 (px)
+    bgColor: 填滿背景色
+    frameOrderHint: 已選 {count} 張圖片（可使用上下箭頭調整幀順序）
+    createGif: 製作 GIF
+    clear: 清除
+    videoHint: 建議擷取 10 秒內片段、寬度 480px 以下，以避免 GIF 檔案過大。
+    dropVideo: 拖放影片到這裡，或點擊選擇
+    startSec: 開始秒數
+    durationSec: 長度秒數
+    convertVideo: 轉換為 GIF
+    framesLabel: 幀
+    downloadGif: 下載 GIF
+  image-annotator:
+    title: 圖片標註與馬賽克打碼
+    description: 瀏覽器本地 Canvas 框選打馬賽克、畫筆塗鴉與紅框標註，支援多步復原，保護截圖隱私。
+    modes:
+      mosaic: 馬賽克框選
+      pen: 畫筆標註
+      rect: 矩形方框
+    dropTitle: 拖放需要打碼或標註的圖片到這裡
+    modeLabel: 操作模式
+    mosaicSize: 馬賽克格大小
+    strokeWidth: 線條粗細
+    colorLabel: 畫筆 / 方框顏色
+    undo: 復原一步
+    reset: 重設原圖
+    download: 下載成品 PNG
+    clear: 清除
+    canvasHint: 在下方圖片上拖曳即可即時框選打馬賽克、繪製方框或畫筆標註。
+  image-collage:
+    title: 拼圖、長圖拼接與九宮格切圖
+    description: 多圖格狀拼圖、直向/橫向長圖拼接，以及社群九宮格（或自訂行列）切圖並打包 ZIP 下載。
+    vertical: 直向拼接
+    horizontal: 橫向拼接
+    tabs:
+      collage: 格狀拼圖
+      stitch: 長圖拼接
+      split: 九宮格切圖
+    dropMultiple: 拖放多張圖片到這裡，或點擊選擇
+    columns: 欄數
+    gapPx: 間距 (px)
+    cellWidth: 每格寬度 (px)
+    cellRatio: 格子比例
+    bgColor: 背景色
+    generateCollage: 產生拼圖
+    clear: 清除
+    direction: 拼接方向
+    generateStitch: 開始拼接
+    dropSingle: 拖放一張圖片到這裡進行格狀切割
+    rows: 列數
+    squareCrop: 置中裁為正方形後再切（行列相等時適用）
+    generateSplit: 開始切圖
+    downloadZip: 打包下載 ZIP
+    orderTitle: 圖片順序（{count} 張）
+    result: 成品預覽
+    download: 下載 PNG
+    splitResults: 切圖結果（{count} 格）
+  image-watermark:
+    title: 批量圖片加浮水印
+    description: 一次為多張圖片加上文字浮水印，支援角落、置中與斜向全圖平鋪，可打包 ZIP 下載。
+    positions:
+      br: 右下角
+      bl: 左下角
+      tr: 右上角
+      tl: 左上角
+      c: 置中
+      tile: 斜向全圖平鋪
+    settings: 浮水印設定
+    textLabel: 浮水印文字
+    positionLabel: 位置
+    opacityLabel: 不透明度
+    sizeLabel: 字體大小（佔圖寬比例）
+    colorLabel: 文字顏色
+    downloadZip: 全部打包 ZIP ({count})
+    clear: 全部清除
+    dropTitle: 拖放一張或多張圖片到這裡套用浮水印
+  exif-cleaner:
+    title: EXIF 隱私資訊清除
+    description: 透過 Canvas 重新編碼移除照片中的 EXIF、GPS 定位與相機中繼資料，可選無損 PNG 或 JPEG/WebP 並打包 ZIP。
+    formats:
+      png: PNG（無損）
+      jpeg: JPEG（95% 畫質）
+      webp: WebP（95% 畫質）
+    outputFormat: 輸出格式
+    downloadZip: 全部打包 ZIP ({count})
+    clear: 全部清除
+    privacyNote: 輸出檔案皆由 Canvas 重新繪製產生，完全不包含 EXIF、GPS 座標或拍攝裝置資訊。
+    dropTitle: 拖放一張或多張照片到這裡移除隱私中繼資料
+    download: 下載
+  social-cover-maker:
+    title: 社群封面排版工具
+    description: 快速製作 3:4（1080×1440）、1:1 或 16:9 社群貼文封面，支援背景圖壓暗與自動換行標題排版。
+    sizes:
+      "3:4": 直式 3:4（IG / 小紅書）
+      "1:1": 正方 1:1
+      "16:9": 橫式 16:9（YouTube / 文章封面）
+    settings: 封面設定
+    dropTitle: 拖放背景圖片（選填，未上傳則使用純色背景）
+    sizeLabel: 版面比例
+    titleLabel: 主標題
+    subtitleLabel: 副標題
+    textColor: 文字顏色
+    fallbackBgColor: 純色背景（無底圖時）
+    dimLabel: 背景壓暗程度
+    download: 下載封面 PNG
+    clearBg: 移除背景圖
+    preview: 封面預覽

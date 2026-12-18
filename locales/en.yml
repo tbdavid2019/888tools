@@ -705,12 +705,50 @@ tools:
 
   remove-background:
     title: Background Remover
-    description: Automatically remove image backgrounds locally in your browser.
+    description: Automatically remove image backgrounds locally in your browser with batch processing and ZIP export.
+    engines:
+      isnet: ISNet (General Subject, WebGPU)
+      modnet: MODNet (Portrait-tuned, Apache-2.0, ~25MB WASM)
+    downloadingModel: Downloading AI model...
+    inferring: Removing background...
+    modelLabel: AI Model
+    backgroundLabel: Output Background
+    transparent: Transparent
+    solidColor: Solid Color
+    colorLabel: Background Color
+    dropTitle: Drop one or more images here, or click to select
+    showResult: Show Result
+    showOriginal: Show Original
+    downloadZip: Download All ZIP ({count})
+    clearAll: Clear All
+    failed: Failed
+    download: Download
 
   image-compression:
     title: Image Compressor
-    description: Compress images (PNG, JPG, WEBP) with visual comparison and quality
-      control.
+    description: Batch compress, resize, and convert images (WebP, JPEG, PNG, AVIF) locally with visual comparison and ZIP export.
+    formats:
+      original: Original Format
+      avifUnsupported: AVIF (Not supported by this browser)
+    invalidFile: Please upload valid image files
+    dropTitle: Drop one or more images here (PNG, JPG, WebP, AVIF, HEIC)
+    settings: Compression Settings
+    format: Output Format
+    quality: Quality
+    maxWidth: Max Width
+    noLimit: No Limit
+    exifNote: Canvas re-encoding automatically strips EXIF/GPS metadata for privacy.
+    originalTotal: Original Total
+    compressedTotal: Compressed Total
+    download: Download
+    downloadZip: Download All ZIP ({count})
+    clearAll: Clear All
+    preview: Visual Comparison
+    compressed: Compressed
+    original: Original
+    batchList: Batch Queue ({count})
+    processing: Processing...
+    failed: Failed
 
   file-type-detector:
     title: File Format Analyzer
@@ -1131,3 +1169,172 @@ tools:
   data-deidentification:
     title: Data De-identification
     description: 100% client-side document de-identification tool for PDF, Word, Excel, and TXT. Auto-detects PII, previews masking, and supports reversible restoration via CSV mapping table.
+  image-upscaler:
+    title: AI Image Upscaler (2×)
+    description: Upscale images 2× locally in your browser using Swin2SR (Apache-2.0) without uploading files.
+    decodeError: Failed to decode image
+    loadingRuntime: Loading AI runtime...
+    downloadingModel: Downloading Swin2SR model ({percent}%)...
+    inferring: Upscaling image locally (large images take longer)...
+    completed: Upscale completed
+    modelInfo: Runs Swin2SR lightweight x2 (Apache-2.0, ~7.7MB) locally via WASM. No images leave your browser.
+    dropTitle: Drop an image here to upscale 2×
+    upscaleBtn: Upscale 2×
+    download: Download PNG
+    clear: Clear
+    largeWarning: This image exceeds 1024px on its longest side. Local 2× inference may take longer and use more memory.
+  id-photo-maker:
+    title: ID Photo Maker
+    description: Remove portrait backgrounds with AI, replace solid background colors, and crop to standard 300dpi ID photo sizes or 4×6 print sheets.
+    sizes:
+      1inch: 1-inch (2.5×3.5cm)
+      2inch: 2-inch (3.5×4.5cm)
+      passport: Passport / ID (3.5×4.5cm)
+      headshot: Headshot
+      square2x2: Square 2×2 inch
+    engines:
+      modnet: MODNet (Portrait-tuned, Apache-2.0, ~25MB WASM)
+      isnet: ISNet (General Subject, WebGPU)
+    processing: Processing portrait cutout...
+    downloadingModel: Downloading model ({percent}%)...
+    inferring: Segmenting portrait...
+    ready: Ready — adjust framing sliders anytime without rerunning AI.
+    dropTitle: Drop a portrait photo here, or click to select
+    settings: ID Photo Settings
+    modelLabel: Background Removal Model
+    sizeLabel: Print Size (300dpi)
+    bgLabel: Background Color
+    colors:
+      white: White
+      blue: Blue
+      red: Red
+      gray: Light Gray
+    scaleLabel: Subject Scale
+    offsetXLabel: Horizontal Offset
+    offsetYLabel: Vertical Offset
+    rerun: Re-run Cutout
+    downloadSingle: Download Photo
+    downloadSheet: 4×6 Print Sheet
+    clear: Clear
+    preview: Preview
+  gif-maker:
+    title: GIF Maker
+    description: Create animated GIFs from multiple images or trim video clips to GIF locally in your browser.
+    needTwoImages: Please add at least 2 images
+    preparingFrames: Preparing frames...
+    encodingFrame: Encoding frame {current}/{total}...
+    completed: GIF ready
+    capturingFrames: Capturing video frames...
+    capturingFrame: Capturing frame {current}/{total}...
+    tabs:
+      images: Images to GIF
+      video: Video to GIF
+    dropImages: Drop multiple images here (in animation order)
+    delayMs: Frame Delay (ms)
+    widthPx: Output Width (px)
+    bgColor: Background Color
+    frameOrderHint: "{count} images selected (use arrows to reorder frames)"
+    createGif: Create GIF
+    clear: Clear
+    videoHint: Capture a short video clip (recommended <= 10s and <= 480px width) to keep GIF file size compact.
+    dropVideo: Drop a video file here, or click to select
+    startSec: Start (sec)
+    durationSec: Duration (sec)
+    convertVideo: Convert to GIF
+    framesLabel: frames
+    downloadGif: Download GIF
+  image-annotator:
+    title: Image Annotator & Mosaic
+    description: Redact sensitive areas with pixelate mosaic or draw pen strokes and rectangles locally in Canvas.
+    modes:
+      mosaic: Mosaic Box
+      pen: Brush Pen
+      rect: Rectangle Box
+    dropTitle: Drop an image here to annotate or blur sensitive info
+    modeLabel: Tool Mode
+    mosaicSize: Mosaic Block Size
+    strokeWidth: Stroke Width
+    colorLabel: Color
+    undo: Undo
+    reset: Reset
+    download: Download PNG
+    clear: Clear
+    canvasHint: Drag on the image below to apply mosaic blocks, brush strokes, or rectangles.
+  image-collage:
+    title: Image Collage, Stitch & Grid Splitter
+    description: Combine photos into grid collages, stitch long vertical/horizontal images, or split an image into a 3×3 social grid.
+    vertical: Vertical
+    horizontal: Horizontal
+    tabs:
+      collage: Grid Collage
+      stitch: Long Stitch
+      split: 9-Grid Splitter
+    dropMultiple: Drop multiple images here, or click to select
+    columns: Columns
+    gapPx: Gap (px)
+    cellWidth: Cell Width (px)
+    cellRatio: Cell Aspect Ratio
+    bgColor: Background Color
+    generateCollage: Generate Collage
+    clear: Clear
+    direction: Direction
+    generateStitch: Stitch Images
+    dropSingle: Drop an image here to split into grid tiles
+    rows: Rows
+    squareCrop: Center-crop to square (for equal rows/cols)
+    generateSplit: Split Image
+    downloadZip: Download All ZIP
+    orderTitle: Image Order ({count})
+    result: Output Preview
+    download: Download PNG
+    splitResults: Split Tiles ({count})
+  image-watermark:
+    title: Batch Image Watermark
+    description: Add customizable text watermarks (corner, center, or diagonal full-tile) to multiple images and export as ZIP.
+    positions:
+      br: Bottom Right
+      bl: Bottom Left
+      tr: Top Right
+      tl: Top Left
+      c: Center
+      tile: Diagonal Tile
+    settings: Watermark Settings
+    textLabel: Watermark Text
+    positionLabel: Position
+    opacityLabel: Opacity
+    sizeLabel: Font Size (% of width)
+    colorLabel: Color
+    downloadZip: Download All ZIP ({count})
+    clear: Clear All
+    dropTitle: Drop one or more images here to apply watermark
+  exif-cleaner:
+    title: EXIF & Metadata Cleaner
+    description: Strip EXIF, GPS location, camera info, and hidden metadata from images locally by canvas re-encoding.
+    formats:
+      png: PNG (Lossless)
+      jpeg: JPEG (95% Quality)
+      webp: WebP (95% Quality)
+    outputFormat: Output Format
+    downloadZip: Download All ZIP ({count})
+    clear: Clear All
+    privacyNote: Output files are freshly re-encoded via Canvas and contain zero EXIF, GPS, or camera metadata.
+    dropTitle: Drop one or more photos here to strip EXIF/GPS metadata
+    download: Download
+  social-cover-maker:
+    title: Social Cover Maker
+    description: Create 3:4, 1:1, or 16:9 social media cover images with background dimming and wrapped headline typography.
+    sizes:
+      "3:4": Portrait 3:4 (Instagram / Xiaohongshu)
+      "1:1": Square 1:1
+      "16:9": Landscape 16:9 (YouTube / Blog)
+    settings: Cover Settings
+    dropTitle: Drop an optional background image (or leave blank for solid color)
+    sizeLabel: Canvas Aspect Ratio
+    titleLabel: Headline
+    subtitleLabel: Subtitle
+    textColor: Text Color
+    fallbackBgColor: Solid Background Color
+    dimLabel: Background Dim
+    download: Download PNG
+    clearBg: Remove Background Image
+    preview: Cover Preview

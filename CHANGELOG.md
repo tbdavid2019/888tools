@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## Version 2026.12.18
+
+### Features
+- **整合 `888imgtools` 圖片工具組（純前端瀏覽器本地處理）**：
+  - **AI 高清放大 (`image-upscaler`)**：整合 `@huggingface/transformers` + `Xenova/swin2SR-lightweight-x2-64`（Apache-2.0），支援本地 WASM 2× 超解析放大與左右滑桿對比。
+  - **證件照換底製作 (`id-photo-maker`)**：結合 AI 人像去背（可選 `MODNet` 或 `ISNet`）、純色底替換（白／藍／紅／淺灰／自訂）、縮放與 XY 位移微調，支援 1 吋、2 吋、身分證/護照、大頭照與 2×2 吋 300dpi 輸出及 4×6 沖洗排版匯出。
+  - **GIF 動圖製作 (`gif-maker`)**：新增 `gifenc` 依賴，支援多圖序列合成 GIF（含幀順序調整）與影片片段擷取轉 GIF。
+  - **圖片標註與馬賽克打碼 (`image-annotator`)**：支援 Canvas 即時拖曳框選馬賽克、畫筆與矩形方框標註，並改採 `ImageData` 快照實作多步復原與重設。
+  - **拼圖、長圖拼接與九宮格切圖 (`image-collage`)**：整合格狀拼圖、直向/橫向長圖拼接與 3×3／自訂行列切圖及 ZIP 打包下載。
+  - **批量圖片加浮水印 (`image-watermark`)**：支援多圖文字浮水印（角落、置中、斜向全圖平鋪）與 ZIP 打包下載。
+  - **EXIF 隱私資訊清除 (`exif-cleaner`)**：透過 Canvas 重繪清除 EXIF/GPS/相機中繼資料，可選 PNG（無損）、JPEG 或 WebP 輸出與 ZIP 打包。
+  - **社群封面排版工具 (`social-cover-maker`)**：支援 3:4（1080×1440）、1:1 與 16:9 社群封面、背景壓暗與中英自動換行標題排版。
+
+### Enhancements
+- **圖片壓縮 (`image-compression`)**：升級為支援多圖批量壓縮、AVIF 輸出偵測、HEIC 解碼、不限制最大寬度選項與 ZIP 打包下載，並改用 `clip-path` 修正對比滑桿縮放對齊。
+- **圖片去背 (`remove-background`)**：新增 `Xenova/modnet`（Apache-2.0，人像髮絲優化）模型切換、純色背景替換預覽與多圖 ZIP 打包下載。
+
+### Refactoring & Dependencies
+- **共用圖片處理與 AI 服務層 (`src/services/image/`)**：抽出 `canvas.ts`（圖片解碼、Canvas 編碼、Cover 裁切、ZIP 打包與檔案類型判斷）與 `ai.ts`（`MODNet` 與 `Swin2SR` 單例載入與 WASM 推論快取）。
+- 新增依賴 `gifenc` (`^1.0.3`) 與型別宣告 `src/types/gifenc.d.ts`。
+
 ## Version 2026.11.20
 
 ### Bug Fixes (`epub-editor` & `txt-to-epub`)

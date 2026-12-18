@@ -106,6 +106,9 @@
     <loc>https://tool.david888.com/eta-calculator</loc>
   </url>
   <url>
+    <loc>https://tool.david888.com/exif-cleaner</loc>
+  </url>
+  <url>
     <loc>https://tool.david888.com/fancy-text</loc>
   </url>
   <url>
@@ -113,6 +116,9 @@
   </url>
   <url>
     <loc>https://tool.david888.com/find-color</loc>
+  </url>
+  <url>
+    <loc>https://tool.david888.com/gif-maker</loc>
   </url>
   <url>
     <loc>https://tool.david888.com/git-memo</loc>
@@ -136,10 +142,25 @@
     <loc>https://tool.david888.com/iban-validator-and-parser</loc>
   </url>
   <url>
+    <loc>https://tool.david888.com/id-photo-maker</loc>
+  </url>
+  <url>
+    <loc>https://tool.david888.com/image-annotator</loc>
+  </url>
+  <url>
+    <loc>https://tool.david888.com/image-collage</loc>
+  </url>
+  <url>
     <loc>https://tool.david888.com/image-compression</loc>
   </url>
   <url>
     <loc>https://tool.david888.com/image-converter</loc>
+  </url>
+  <url>
+    <loc>https://tool.david888.com/image-upscaler</loc>
+  </url>
+  <url>
+    <loc>https://tool.david888.com/image-watermark</loc>
   </url>
   <url>
     <loc>https://tool.david888.com/ipv4-address-converter</loc>
@@ -281,6 +302,9 @@
   </url>
   <url>
     <loc>https://tool.david888.com/slugify-string</loc>
+  </url>
+  <url>
+    <loc>https://tool.david888.com/social-cover-maker</loc>
   </url>
   <url>
     <loc>https://tool.david888.com/sql-prettify</loc>

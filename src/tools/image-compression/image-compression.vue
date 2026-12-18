@@ -1,398 +1,623 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue';
-import { useDropZone } from '@vueuse/core';
+import { ArrowsMaximize, Download, FileZip, Photo, Trash } from '@vicons/tabler';
 import { useMessage } from 'naive-ui';
-import { Download, Photo, ArrowsMaximize, FileDownload } from '@vicons/tabler';
+import {
+  canvasToBlob,
+  createCanvas,
+  downloadBlob,
+  downloadZip,
+  formatBytes,
+  get2dContext,
+  getBaseName,
+  getExtensionForMime,
+  isCanvasMimeSupported,
+  isSupportedImageFile,
+  loadImageFromBlob,
+} from '@/services/image/canvas';
 
-const quality = ref(80);
-const maxWidth = ref(1920);
-const targetFormat = ref('image/webp');
-const formats = [
-    { label: 'Original', value: 'original' },
-    { label: 'WebP (Recommended)', value: 'image/webp' },
-    { label: 'JPEG', value: 'image/jpeg' },
-    { label: 'PNG', value: 'image/png' }
-];
+interface CompressionItem {
+  id: string;
+  name: string;
+  sourceBlob: Blob;
+  originalUrl: string;
+  originalSize: number;
+  originalWidth: number;
+  originalHeight: number;
+  originalType: string;
+  compressedUrl: string | null;
+  compressedBlob: Blob | null;
+  compressedSize: number;
+  outputWidth: number;
+  outputHeight: number;
+  outputMime: string;
+  status: 'pending' | 'processing' | 'done' | 'error';
+}
 
-const image = ref<{
-    url: string;
-    name: string;
-    size: number;
-    width: number;
-    height: number;
-    type: string;
-} | null>(null);
-
-const compressedUrl = ref<string | null>(null);
-const compressedSize = ref(0);
-const isProcessing = ref(false);
-const showCompare = ref(false);
-const comparePos = ref(50); // 0-100%
-
+const { t } = useI18n();
 const message = useMessage();
-const dropZoneRef = ref<HTMLElement | null>(null);
 
-const onFilesDrop = async (files: File[] | null) => {
-    if (!files || files.length === 0) return;
-    const file = files[0];
-    const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp|gif|avif|heic)$/i.test(file.name);
-    if (!isImage) {
-        message.error('Please upload an image file');
-        return;
-    }
+const quality = ref(82);
+const maxWidth = ref(0);
+const targetFormat = ref('image/webp');
+const avifSupported = computed(() => isCanvasMimeSupported('image/avif'));
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-            image.value = {
-                url: e.target?.result as string,
-                name: file.name,
-                size: file.size,
-                width: img.width,
-                height: img.height,
-                type: file.type || 'image/jpeg'
-            };
-            compressImage();
-        };
-        img.src = e.target?.result as string;
-    };
-    reader.readAsDataURL(file);
-};
+const formatOptions = computed(() => [
+  {
+    label: t('tools.image-compression.formats.original'),
+    value: 'original',
+  },
+  { label: 'WebP', value: 'image/webp' },
+  { label: 'JPEG', value: 'image/jpeg' },
+  { label: 'PNG', value: 'image/png' },
+  {
+    label: avifSupported.value
+      ? 'AVIF'
+      : t('tools.image-compression.formats.avifUnsupported'),
+    value: 'image/avif',
+    disabled: !avifSupported.value,
+  },
+]);
 
-const isOverDropZone = ref(false);
-let dragCounter = 0;
+const items = ref<CompressionItem[]>([]);
+const selectedId = ref<string | null>(null);
+const comparePos = ref(50);
+const isBatchProcessing = ref(false);
+const isZipping = ref(false);
+let compressGeneration = 0;
 
-function onDragEnter(e: DragEvent) {
-    e.preventDefault();
-    dragCounter++;
-    isOverDropZone.value = true;
+const selectedItem = computed(() =>
+  items.value.find(item => item.id === selectedId.value) ?? items.value[0] ?? null,
+);
+
+const doneItems = computed(() =>
+  items.value.filter(item => item.status === 'done' && item.compressedBlob !== null),
+);
+
+const totalOriginalSize = computed(() =>
+  items.value.reduce((sum, item) => sum + item.originalSize, 0),
+);
+
+const totalCompressedSize = computed(() =>
+  doneItems.value.reduce((sum, item) => sum + item.compressedSize, 0),
+);
+
+function generateId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function onDragOver(e: DragEvent) {
-    e.preventDefault();
-    if (e.dataTransfer) {
-        e.dataTransfer.dropEffect = 'copy';
-    }
+async function decodeSourceBlob(file: File): Promise<{ blob: Blob; type: string }> {
+  const isHeic = file.name.toLowerCase().endsWith('.heic') || file.type === 'image/heic';
+  if (!isHeic) {
+    return { blob: file, type: file.type || 'image/jpeg' };
+  }
+  const { default: heic2any } = await import('heic2any');
+  const converted = await heic2any({ blob: file, toType: 'image/jpeg' });
+  const jpgBlob = Array.isArray(converted)
+    ? converted[0]
+    : converted;
+  return { blob: jpgBlob, type: 'image/jpeg' };
 }
 
-function onDragLeave(e: DragEvent) {
-    e.preventDefault();
-    dragCounter--;
-    if (dragCounter <= 0) {
-        dragCounter = 0;
-        isOverDropZone.value = false;
+function resolveOutputMime(originalType: string): string {
+  if (targetFormat.value === 'original') {
+    if ([
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/avif',
+    ].includes(originalType)) {
+      return originalType;
     }
+    return 'image/png';
+  }
+  return targetFormat.value;
 }
 
-function onDrop(e: DragEvent) {
-    e.preventDefault();
-    dragCounter = 0;
-    isOverDropZone.value = false;
-    if (e.dataTransfer?.files) {
-        onFilesDrop(Array.from(e.dataTransfer.files));
-    }
-}
-
-const compressImage = async () => {
-    if (!image.value) return;
-    isProcessing.value = true;
-
+async function compressSingleItem(item: CompressionItem, generation: number): Promise<void> {
+  item.status = 'processing';
+  try {
+    const loaded = await loadImageFromBlob(item.sourceBlob);
     try {
-        const img = new Image();
-        img.src = image.value.url;
-        await new Promise(resolve => img.onload = resolve);
+      let width = loaded.width;
+      let height = loaded.height;
+      if (maxWidth.value > 0 && width > maxWidth.value) {
+        const ratio = maxWidth.value / width;
+        width = maxWidth.value;
+        height = Math.max(1, Math.round(height * ratio));
+      }
 
-        let w = img.width;
-        let h = img.height;
-        if (w > maxWidth.value) {
-             const ratio = maxWidth.value / w;
-             w = maxWidth.value;
-             h = Math.round(h * ratio);
-        }
+      const canvas = createCanvas(width, height);
+      const ctx = get2dContext(canvas);
+      const mime = resolveOutputMime(item.originalType);
 
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) throw new Error('No canvas context');
+      if (mime === 'image/jpeg') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+      }
+      ctx.drawImage(loaded.img, 0, 0, width, height);
 
-        ctx.drawImage(img, 0, 0, w, h);
-        
-        const format = targetFormat.value === 'original' ? image.value.type : targetFormat.value;
-        const resultDataUrl = canvas.toDataURL(format, quality.value / 100);
+      const blob = await canvasToBlob(canvas, mime, mime === 'image/png'
+        ? undefined
+        : quality.value / 100);
+      if (generation !== compressGeneration) {
+        return;
+      }
 
-        compressedUrl.value = resultDataUrl;
-        
-        // Calculate size roughly
-        const base64str = resultDataUrl.split(',')[1];
-        compressedSize.value = atob(base64str).length;
-
-    } catch (err) {
-        console.error(err);
-        message.error('Compression failed');
-    } finally {
-        isProcessing.value = false;
+      if (item.compressedUrl) {
+        URL.revokeObjectURL(item.compressedUrl);
+      }
+      item.compressedBlob = blob;
+      item.compressedUrl = URL.createObjectURL(blob);
+      item.compressedSize = blob.size;
+      item.outputWidth = width;
+      item.outputHeight = height;
+      item.outputMime = blob.type || mime;
+      item.status = 'done';
     }
-};
+    finally {
+      loaded.revoke();
+    }
+  }
+  catch (err) {
+    if (generation === compressGeneration) {
+      item.status = 'error';
+      console.error('Compression failed:', err);
+    }
+  }
+}
 
-const downloadImage = () => {
-    if (!compressedUrl.value || !image.value) return;
-    const link = document.createElement('a');
-    link.href = compressedUrl.value;
-    const ext = (targetFormat.value === 'original' ? image.value.type : targetFormat.value).split('/')[1];
-    const name = image.value.name.split('.').slice(0,-1).join('.') + '_compressed.' + ext;
-    link.download = name;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-};
+async function compressAll(): Promise<void> {
+  if (items.value.length === 0) {
+    return;
+  }
+  const generation = ++compressGeneration;
+  isBatchProcessing.value = true;
+  try {
+    for (const item of items.value) {
+      if (generation !== compressGeneration) {
+        return;
+      }
+      await compressSingleItem(item, generation);
+    }
+  }
+  finally {
+    if (generation === compressGeneration) {
+      isBatchProcessing.value = false;
+    }
+  }
+}
 
-const handleCompareMove = (e: MouseEvent) => {
-    const el = e.currentTarget as HTMLElement;
-    const rect = el.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const pos = (x / rect.width) * 100;
-    comparePos.value = Math.max(0, Math.min(100, pos));
-};
+async function handleFilesUpload(files: File[]): Promise<void> {
+  const imageFiles = files.filter(file => isSupportedImageFile(file, true));
+  if (imageFiles.length === 0) {
+    message.error(t('tools.image-compression.invalidFile'));
+    return;
+  }
 
+  const generation = compressGeneration;
+  const added: CompressionItem[] = [];
+
+  for (const file of imageFiles) {
+    try {
+      const { blob, type } = await decodeSourceBlob(file);
+      const loaded = await loadImageFromBlob(blob);
+      const item: CompressionItem = {
+        id: generateId(),
+        name: file.name,
+        sourceBlob: blob,
+        originalUrl: loaded.url,
+        originalSize: file.size,
+        originalWidth: loaded.width,
+        originalHeight: loaded.height,
+        originalType: type,
+        compressedUrl: null,
+        compressedBlob: null,
+        compressedSize: 0,
+        outputWidth: loaded.width,
+        outputHeight: loaded.height,
+        outputMime: resolveOutputMime(type),
+        status: 'pending',
+      };
+      items.value.push(item);
+      added.push(item);
+      if (!selectedId.value) {
+        selectedId.value = item.id;
+      }
+    }
+    catch (err) {
+      console.error(err);
+      message.error(`${file.name}: ${err instanceof Error
+        ? err.message
+        : 'Decode failed'}`);
+    }
+  }
+
+  if (added.length > 0) {
+    isBatchProcessing.value = true;
+    try {
+      for (const item of added) {
+        if (generation !== compressGeneration) {
+          return;
+        }
+        await compressSingleItem(item, generation);
+      }
+    }
+    finally {
+      if (generation === compressGeneration) {
+        isBatchProcessing.value = false;
+      }
+    }
+  }
+}
+
+function buildOutputFilename(item: CompressionItem): string {
+  const ext = getExtensionForMime(item.outputMime);
+  return `${getBaseName(item.name)}-compressed.${ext}`;
+}
+
+function downloadSingle(item: CompressionItem): void {
+  if (!item.compressedBlob) {
+    return;
+  }
+  downloadBlob(item.compressedBlob, buildOutputFilename(item));
+}
+
+async function downloadAllZip(): Promise<void> {
+  if (doneItems.value.length === 0) {
+    return;
+  }
+  isZipping.value = true;
+  try {
+    const usedNames = new Set<string>();
+    const entries = doneItems.value.map((item) => {
+      let name = buildOutputFilename(item);
+      let idx = 1;
+      while (usedNames.has(name)) {
+        const ext = getExtensionForMime(item.outputMime);
+        name = `${getBaseName(item.name)}-compressed-${idx++}.${ext}`;
+      }
+      usedNames.add(name);
+      return {
+        blob: item.compressedBlob!,
+        name,
+      };
+    });
+    await downloadZip(entries, 'compressed-images.zip');
+  }
+  finally {
+    isZipping.value = false;
+  }
+}
+
+function removeItem(id: string): void {
+  const idx = items.value.findIndex(item => item.id === id);
+  if (idx === -1) {
+    return;
+  }
+  const [removed] = items.value.splice(idx, 1);
+  URL.revokeObjectURL(removed.originalUrl);
+  if (removed.compressedUrl) {
+    URL.revokeObjectURL(removed.compressedUrl);
+  }
+  if (selectedId.value === id) {
+    selectedId.value = items.value[0]?.id ?? null;
+  }
+}
+
+function clearAll(): void {
+  compressGeneration += 1;
+  for (const item of items.value) {
+    URL.revokeObjectURL(item.originalUrl);
+    if (item.compressedUrl) {
+      URL.revokeObjectURL(item.compressedUrl);
+    }
+  }
+  items.value = [];
+  selectedId.value = null;
+}
+
+function reductionPercent(item: CompressionItem): string {
+  if (!item.originalSize || !item.compressedSize) {
+    return '0.0';
+  }
+  return (((item.originalSize - item.compressedSize) / item.originalSize) * 100).toFixed(1);
+}
+
+function updateCompareFromClientX(clientX: number, target: EventTarget | null): void {
+  if (!(target instanceof HTMLElement)) {
+    return;
+  }
+  const rect = target.getBoundingClientRect();
+  if (rect.width <= 0) {
+    return;
+  }
+  const pos = ((clientX - rect.left) / rect.width) * 100;
+  comparePos.value = Math.max(0, Math.min(100, pos));
+}
+
+let recompressTimer: number | null = null;
 watch([quality, maxWidth, targetFormat], () => {
-    if (image.value) compressImage();
+  if (items.value.length === 0) {
+    return;
+  }
+  if (recompressTimer !== null) {
+    window.clearTimeout(recompressTimer);
+  }
+  recompressTimer = window.setTimeout(() => {
+    compressAll();
+  }, 150);
 });
 
-const formatSize = (bytes: number) => {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-};
-
+onBeforeUnmount(() => {
+  if (recompressTimer !== null) {
+    window.clearTimeout(recompressTimer);
+  }
+  clearAll();
+});
 </script>
 
 <template>
-  <div class="image-compression-tool">
-     <div v-if="!image" 
-          ref="dropZoneRef" 
-          class="drop-zone" 
-          :class="{ 'is-drag-over': isOverDropZone }"
-          @click="(($refs.fileInput as HTMLInputElement)?.click())"
-          @dragenter="onDragEnter"
-          @dragover.prevent="onDragOver"
-          @dragleave="onDragLeave"
-          @drop.prevent="onDrop">
-          <div class="pointer-events-none flex flex-col items-center gap-3">
-            <n-icon size="48" :component="Photo" />
-            <p class="text-lg font-medium">Click or Drop image here</p>
-            <p class="text-xs text-gray-400">Supports PNG, JPG, WebP, GIF, HEIC</p>
-          </div>
-          <input ref="fileInput" type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.heic" class="hidden-input" @change="(e: any) => { onFilesDrop(e.target.files); e.target.value = ''; }" />
-     </div>
+  <div class="flex flex-col gap-4">
+    <c-file-upload
+      multiple
+      accept="image/*,.png,.jpg,.jpeg,.webp,.avif,.gif,.heic"
+      :title="t('tools.image-compression.dropTitle')"
+      @files-upload="handleFilesUpload"
+    />
 
-     <div v-else class="tool-content relative"
-          @dragenter="onDragEnter"
-          @dragover.prevent="onDragOver"
-          @dragleave="onDragLeave"
-          @drop.prevent="onDrop">
-        <!-- Drag overlay when dragging new image -->
-        <div v-if="isOverDropZone" class="absolute inset-0 z-50 rounded-xl bg-primary/20 backdrop-blur-sm border-2 border-dashed border-primary flex flex-col items-center justify-center pointer-events-none">
-          <n-icon size="48" class="text-primary mb-2" :component="Photo" />
-          <p class="text-lg font-bold text-primary">Drop new image to compress</p>
-        </div>
-        <n-grid x-gap="20" y-gap="20" cols="1 m:2" responsive="screen">
-            <n-gi>
-                <n-card title="Settings" size="small">
-                    <n-form-item label="Quality">
-                         <n-slider v-model:value="quality" :step="1" :min="1" :max="100" />
-                         <span class="value-display">{{ quality }}%</span>
-                    </n-form-item>
-                    <n-form-item label="Max Width">
-                         <n-slider v-model:value="maxWidth" :step="10" :min="320" :max="3840" />
-                         <span class="value-display">{{ maxWidth }}px</span>
-                    </n-form-item>
-                    <n-form-item label="Format">
-                        <n-select v-model:value="targetFormat" :options="formats" />
-                    </n-form-item>
-                    
-                    <div class="stats">
-                        <n-statistic label="Original Size" :value="formatSize(image.size)" />
-                        <n-statistic label="Compressed Size" :value="formatSize(compressedSize)">
-                           <template #suffix>
-                                <span class="reduction" v-if="compressedSize < image.size">
-                                    (-{{ ((1 - compressedSize/image.size) * 100).toFixed(1) }}%)
-                                </span>
-                           </template>
-                        </n-statistic>
-                    </div>
-
-                    <n-button type="primary" block @click="downloadImage" :disabled="isProcessing" class="mt-4">
-                        <template #icon><n-icon :component="Download" /></template>
-                        Download
-                    </n-button>
-                    <n-button class="mt-2" block @click="image = null">Upload New Image</n-button>
-                </n-card>
-            </n-gi>
-            <n-gi>
-                <div class="preview-area">
-                     <!-- Comparison Slider -->
-                     <div class="compare-container" 
-                          @mousemove="e => { if(e.buttons === 1) handleCompareMove(e) }"
-                          @mousedown="handleCompareMove"
-                          @touchmove.prevent="e => { 
-                              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                              const x = e.touches[0].clientX - rect.left;
-                              comparePos = Math.max(0, Math.min(100, (x / rect.width) * 100));
-                          }">
-                        <img :src="image.url" class="img-original" />
-                        <div class="img-compressed-wrapper" :style="{ width: comparePos + '%' }">
-                            <img :src="compressedUrl || image.url" class="img-compressed" />
-                        </div>
-                        <div class="slider-handle" :style="{ left: comparePos + '%' }">
-                            <div class="slider-line"></div>
-                            <div class="slider-button"><n-icon :component="ArrowsMaximize" /></div>
-                        </div>
-                        <div class="labels">
-                            <span class="label left">Compressed</span>
-                            <span class="label right">Original</span>
-                        </div>
-                     </div>
+    <template v-if="items.length > 0">
+      <n-grid x-gap="16" y-gap="16" cols="1 l:12" responsive="screen">
+        <n-gi span="1 l:5">
+          <c-card :title="t('tools.image-compression.settings')">
+            <div class="flex flex-col gap-4">
+              <div>
+                <div class="mb-1 flex items-center justify-between text-sm">
+                  <span>{{ t('tools.image-compression.format') }}</span>
                 </div>
-            </n-gi>
-        </n-grid>
-     </div>
+                <n-select v-model:value="targetFormat" :options="formatOptions" />
+              </div>
+
+              <div>
+                <div class="mb-1 flex items-center justify-between text-sm">
+                  <span>{{ t('tools.image-compression.quality') }}</span>
+                  <span class="font-mono">{{ targetFormat === 'image/png' ? 'Lossless' : `${quality}%` }}</span>
+                </div>
+                <n-slider
+                  v-model:value="quality"
+                  :min="1"
+                  :max="100"
+                  :step="1"
+                  :disabled="targetFormat === 'image/png'"
+                />
+              </div>
+
+              <div>
+                <div class="mb-1 flex items-center justify-between text-sm">
+                  <span>{{ t('tools.image-compression.maxWidth') }}</span>
+                  <span class="font-mono">{{ maxWidth === 0 ? t('tools.image-compression.noLimit') : `${maxWidth} px` }}</span>
+                </div>
+                <div class="flex items-center gap-3">
+                  <n-slider v-model:value="maxWidth" :min="0" :max="4096" :step="32" class="flex-1" />
+                  <n-input-number v-model:value="maxWidth" :min="0" :max="20000" :step="100" size="small" style="width: 110px" />
+                </div>
+              </div>
+
+              <n-alert type="info" :show-icon="false">
+                {{ t('tools.image-compression.exifNote') }}
+              </n-alert>
+
+              <div class="grid grid-cols-2 gap-3 rounded-lg bg-gray-100/60 p-3 dark:bg-zinc-800/60">
+                <n-statistic :label="t('tools.image-compression.originalTotal')" :value="formatBytes(totalOriginalSize)" />
+                <n-statistic :label="t('tools.image-compression.compressedTotal')" :value="formatBytes(totalCompressedSize)" />
+              </div>
+
+              <div class="flex flex-wrap gap-2">
+                <c-button
+                  v-if="doneItems.length === 1"
+                  type="primary"
+                  class="flex-1"
+                  :disabled="isBatchProcessing"
+                  @click="downloadSingle(doneItems[0])"
+                >
+                  <template #icon>
+                    <n-icon :component="Download" />
+                  </template>
+                  {{ t('tools.image-compression.download') }}
+                </c-button>
+                <c-button
+                  v-else
+                  type="primary"
+                  class="flex-1"
+                  :loading="isZipping"
+                  :disabled="doneItems.length === 0 || isBatchProcessing"
+                  @click="downloadAllZip"
+                >
+                  <template #icon>
+                    <n-icon :component="FileZip" />
+                  </template>
+                  {{ t('tools.image-compression.downloadZip', { count: doneItems.length }) }}
+                </c-button>
+                <c-button type="error" secondary @click="clearAll">
+                  <template #icon>
+                    <n-icon :component="Trash" />
+                  </template>
+                  {{ t('tools.image-compression.clearAll') }}
+                </c-button>
+              </div>
+            </div>
+          </c-card>
+        </n-gi>
+
+        <n-gi span="1 l:7">
+          <c-card v-if="selectedItem" :title="`${t('tools.image-compression.preview')} — ${selectedItem.name}`">
+            <div
+              class="compare-container"
+              @mousedown="updateCompareFromClientX($event.clientX, $event.currentTarget)"
+              @mousemove="e => { if (e.buttons === 1) updateCompareFromClientX(e.clientX, e.currentTarget); }"
+              @touchmove.prevent="e => { if (e.touches[0]) updateCompareFromClientX(e.touches[0].clientX, e.currentTarget); }"
+            >
+              <img :src="selectedItem.originalUrl" class="compare-img" alt="Original">
+              <img
+                :src="selectedItem.compressedUrl || selectedItem.originalUrl"
+                class="compare-img compare-overlay"
+                :style="{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }"
+                alt="Compressed"
+              >
+              <div class="slider-handle" :style="{ left: `${comparePos}%` }">
+                <div class="slider-line" />
+                <div class="slider-button">
+                  <n-icon :component="ArrowsMaximize" />
+                </div>
+              </div>
+              <span class="compare-badge left">{{ t('tools.image-compression.compressed') }}</span>
+              <span class="compare-badge right">{{ t('tools.image-compression.original') }}</span>
+            </div>
+
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs opacity-80">
+              <span>
+                {{ selectedItem.originalWidth }}×{{ selectedItem.originalHeight }} → {{ selectedItem.outputWidth }}×{{ selectedItem.outputHeight }}
+              </span>
+              <span v-if="selectedItem.status === 'done'">
+                {{ formatBytes(selectedItem.originalSize) }} → {{ formatBytes(selectedItem.compressedSize) }}
+                ({{ Number(reductionPercent(selectedItem)) >= 0 ? `-${reductionPercent(selectedItem)}%` : `+${Math.abs(Number(reductionPercent(selectedItem)))}%` }})
+              </span>
+            </div>
+          </c-card>
+        </n-gi>
+      </n-grid>
+
+      <c-card :title="t('tools.image-compression.batchList', { count: items.length })">
+        <div class="grid grid-cols-1 gap-3 lg:grid-cols-3 md:grid-cols-2">
+          <div
+            v-for="item in items"
+            :key="item.id"
+            class="flex cursor-pointer items-center gap-3 border rounded-lg p-2.5 transition-colors"
+            :class="selectedItem?.id === item.id ? 'border-primary bg-primary/5' : 'border-gray-200 dark:border-zinc-700'"
+            @click="selectedId = item.id"
+          >
+            <img
+              :src="item.compressedUrl || item.originalUrl"
+              class="h-14 w-14 flex-shrink-0 rounded bg-gray-100 object-cover dark:bg-zinc-800"
+              alt=""
+            >
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-sm font-medium" :title="item.name">
+                {{ item.name }}
+              </div>
+              <div class="text-xs opacity-75">
+                <template v-if="item.status === 'done'">
+                  {{ formatBytes(item.originalSize) }} → {{ formatBytes(item.compressedSize) }}
+                  <span class="ml-1 font-semibold" :class="item.compressedSize <= item.originalSize ? 'text-green-600' : 'text-amber-500'">
+                    ({{ Number(reductionPercent(item)) >= 0 ? `-${reductionPercent(item)}%` : `+${Math.abs(Number(reductionPercent(item)))}%` }})
+                  </span>
+                </template>
+                <template v-else-if="item.status === 'processing'">
+                  {{ t('tools.image-compression.processing') }}
+                </template>
+                <template v-else-if="item.status === 'error'">
+                  <span class="text-red-500">{{ t('tools.image-compression.failed') }}</span>
+                </template>
+                <template v-else>
+                  <n-icon :component="Photo" class="mr-1 align-middle" />{{ formatBytes(item.originalSize) }}
+                </template>
+              </div>
+            </div>
+            <div class="flex items-center gap-1" @click.stop>
+              <n-button
+                size="tiny"
+                secondary
+                type="primary"
+                :disabled="item.status !== 'done'"
+                @click="downloadSingle(item)"
+              >
+                <template #icon>
+                  <n-icon :component="Download" />
+                </template>
+              </n-button>
+              <n-button size="tiny" quaternary type="error" @click="removeItem(item.id)">
+                <template #icon>
+                  <n-icon :component="Trash" />
+                </template>
+              </n-button>
+            </div>
+          </div>
+        </div>
+      </c-card>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.drop-zone {
-  border: 2px dashed var(--n-border-color);
+.compare-container {
+  position: relative;
+  width: 100%;
+  max-height: 460px;
   border-radius: 8px;
-  padding: 60px;
-  text-align: center;
-  cursor: pointer;
-  background-color: var(--n-color-modal);
-  transition: all 0.3s;
+  overflow: hidden;
+  cursor: col-resize;
+  user-select: none;
+  border: 1px solid var(--n-border-color);
+  background: repeating-conic-gradient(#d4d4d8 0% 25%, transparent 0% 50%) 50% / 16px 16px;
+}
+
+.compare-img {
+  display: block;
+  width: 100%;
+  max-height: 460px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.compare-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.slider-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #fff;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.5);
+  transform: translateX(-1px);
+  pointer-events: none;
+}
+
+.slider-button {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: #fff;
+  color: #111827;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 15px;
-}
-.drop-zone:hover {
-  border-color: var(--n-primary-color);
-  background-color: rgba(var(--n-primary-color-rgb), 0.05);
-}
-.hidden-input { display: none; }
-
-.value-display {
-    margin-left: 10px;
-    width: 50px;
-    text-align: right;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
-.compare-container {
-    position: relative;
-    width: 100%;
-    /* aspect-ratio could be dynamic based on image but set min height */
-    min-height: 300px; 
-    border-radius: 8px;
-    overflow: hidden;
-    cursor: col-resize;
-    user-select: none;
-    border: 1px solid var(--n-border-color);
+.compare-badge {
+  position: absolute;
+  bottom: 10px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: none;
 }
 
-.img-original, .img-compressed {
-    width: 100%;
-    height: auto;
-    display: block;
-    pointer-events: none;
-}
-/* The top image (compressed) is clipped */
-.img-compressed-wrapper {
-    position: absolute;
-    top: 0;
-    left: 0;
-    height: 100%;
-    overflow: hidden;
-    border-right: 2px solid white;
-    z-index: 2;
-    background: white; /* fallback */
-}
-/* Ensure both images scale identically */
-.img-compressed {
-    /* We need to make sure the inner image has the same dimensions as the container's full width image
-       This is tricky with simple CSS if aspect ratio isn't fixed.
-       Alternative: Use background-image or JS.
-       Here we assume img-original dictates the height. 
-       The img-compressed must match img-original's rendered size exactly.
-    */
-    width: 100vw; /* This is wrong contextually */ 
-    /* Better approach: absolute positioning for both */
+.compare-badge.left {
+  left: 10px;
 }
 
-/* Let's try absolute positioning for robustness */
-.compare-container {
-    display: flex; /* to collapse height to image */
+.compare-badge.right {
+  right: 10px;
 }
-.img-original {
-    position: relative; /* sets height */
-    z-index: 1;
-}
-.img-compressed-wrapper {
-    position: absolute;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    z-index: 2;
-    background-color: #fff;
-    border-right: 1px solid rgba(255,255,255,0.8);
-}
-.img-compressed {
-    position: absolute;
-    top: 0;
-    left: 0;
-    height: 100%;
-    width: auto; /* Wait, this needs to match original's rendered width */
-    /* If we can't easily sync width, we might need a different approach.
-       Browserytools used absolute positioning and width 100% relative to container.
-    */
-    width: 100%; 
-    max-width: none; /* Override naive ui styles if any */
-}
-
-/* Refined CSS for compare */
-.compare-container {
-   max-width: 100%;
-   position: relative;
-   line-height: 0;
-}
-.img-original {
-   width: 100%; 
-   height: auto;
-}
-.img-compressed-wrapper {
-   position: absolute;
-   top: 0; left: 0; bottom: 0;
-   overflow: hidden;
-   z-index: 10;
-}
-.img-compressed {
-   /* This inner image needs to be the same size as the container */
-   width: 100%; /* Relative to wrapper? No, wrapper is clipped. */
-   /* It needs to be the size of the *original* image which defines container size.
-      If wrapper is 50%, img-compressed should still be 100% of container width.
-   */
-   width: unset; /* We need JS to set this or use calc */
-   height: 100%;
-   /* Actually, if we set the wrapper width %, the child needs to be 100% * (100/width) % ?? No. */
-}
-
-/* Correct approach for comparison slider usually: 
-   Container has image 1.
-   Overlay has image 2 (absolute, top left).
-   Overlay width is adjustable.
-   Image 2 inside overlay has same width as Container.
-*/
 </style>
-<!-- Patching style in code content since I can't interactively test css -->
-<!-- Fixing the CSS in the actual write -->
