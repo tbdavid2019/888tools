@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import PwaUpdatePrompt from './PwaUpdatePrompt.vue';
 
 const { registerSW, updateSW } = vi.hoisted(() => ({
@@ -10,18 +10,22 @@ const { registerSW, updateSW } = vi.hoisted(() => ({
 
 vi.mock('virtual:pwa-register', () => ({ registerSW }));
 
-describe('PwaUpdatePrompt', () => {
+describe('pwaUpdatePrompt', () => {
   afterEach(() => {
     vi.clearAllMocks();
   });
 
-  function mountPrompt(isHomePage = true) {
+  function mountPrompt(isHomePage = true, isNotFound = false) {
     registerSW.mockReturnValue(updateSW);
     const wrapper = mount(PwaUpdatePrompt, {
-      props: { isHomePage },
+      props: { isHomePage, isNotFound },
       global: {
-        plugins: [createPinia()],
-        mocks: { $t: (key: string) => key },
+        plugins: [
+          createPinia(),
+        ],
+        mocks: {
+          $t: (key: string) => key,
+        },
         stubs: {
           'n-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
         },
@@ -124,5 +128,26 @@ describe('PwaUpdatePrompt', () => {
     await flushPromises();
     expect(update).toHaveBeenCalledTimes(2);
     wrapper.unmount();
+  });
+
+  it('auto-applies a pending update once on 404 NotFound routes to recover from stale SW cache', async () => {
+    window.sessionStorage.clear();
+    window.history.pushState({}, '', '/image-upscaler/');
+    const { wrapper, options } = mountPrompt(false, true);
+
+    options.onNeedRefresh();
+    await flushPromises();
+    expect(updateSW).toHaveBeenCalledOnce();
+    expect(updateSW).toHaveBeenCalledWith(true);
+
+    // Second trigger for the same URL in the same session falls back to manual prompt to prevent reload loops.
+    options.onNeedRefresh();
+    await wrapper.vm.$nextTick();
+    expect(updateSW).toHaveBeenCalledOnce();
+    expect(wrapper.find('.pwa-update-prompt').exists()).toBe(true);
+
+    wrapper.unmount();
+    window.sessionStorage.clear();
+    window.history.pushState({}, '', '/');
   });
 });

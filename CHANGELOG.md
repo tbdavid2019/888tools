@@ -19,6 +19,9 @@ All notable changes to this project will be documented in this file. See [standa
 - **圖片壓縮 (`image-compression`)**：升級為支援多圖批量壓縮、AVIF 輸出偵測、HEIC 解碼、不限制最大寬度選項與 ZIP 打包下載，並改用 `clip-path` 修正對比滑桿縮放對齊。
 - **圖片去背 (`remove-background`)**：新增 `Xenova/modnet`（Apache-2.0，人像髮絲優化）模型切換、純色背景替換預覽與多圖 ZIP 打包下載。
 
+### Bug Fixes
+- **PWA 舊快取導致新工具路由誤判 404 (`PwaUpdatePrompt.vue`, `App.vue`)**：當瀏覽器因舊版 Service Worker 快取住舊路由表而導向 `NotFound` (`404`) 頁面時，自動檢查並套用待更新的新版 Service Worker 重載一次（搭配 `sessionStorage` 單次防重整迴圈保護），保留工具編輯頁面的手動更新保護同時解決新上線工具頁面的快取 404 問題。
+
 ### Refactoring & Dependencies
 - **共用圖片處理與 AI 服務層 (`src/services/image/`)**：抽出 `canvas.ts`（圖片解碼、Canvas 編碼、Cover 裁切、ZIP 打包與檔案類型判斷）與 `ai.ts`（`MODNet` 與 `Swin2SR` 單例載入與 WASM 推論快取）。
 - 新增依賴 `gifenc` (`^1.0.3`) 與型別宣告 `src/types/gifenc.d.ts`。

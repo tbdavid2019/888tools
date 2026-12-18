@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { IconRefresh } from '@tabler/icons-vue';
 import { registerSW } from 'virtual:pwa-register';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useStyleStore } from '@/stores/style.store';
 import { kanagawaDarkPalette, kanagawaLightPalette } from '@/theme/palette';
 
-const props = withDefaults(defineProps<{ isHomePage?: boolean }>(), { isHomePage: true });
+const props = withDefaults(defineProps<{ isHomePage?: boolean; isNotFound?: boolean }>(), {
+  isHomePage: true,
+  isNotFound: false,
+});
 
 const styleStore = useStyleStore();
 const palette = computed(() => styleStore.isDarkTheme ? kanagawaDarkPalette : kanagawaLightPalette);
@@ -13,8 +16,9 @@ const isVisible = ref(false);
 const isUpdating = ref(false);
 const isChecking = ref(false);
 const hasEditedPageData = ref(false);
-const hasVisitedToolPage = ref(!props.isHomePage);
+const hasVisitedToolPage = ref(!props.isHomePage && !props.isNotFound);
 const updateError = ref(false);
+const NOT_FOUND_RELOAD_PREFIX = 'pwa-not-found-reloaded:';
 let checkTimer: ReturnType<typeof setInterval> | undefined;
 let registration: ServiceWorkerRegistration | undefined;
 let updateSW: ((reloadPage?: boolean) => Promise<void>) | undefined;
@@ -41,10 +45,40 @@ async function checkForUpdates(_manual = false, reopenWaiting = false) {
 function hasActiveEditor() {
   const activeElement = document.activeElement;
   return activeElement instanceof HTMLElement
-    && (activeElement.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(activeElement.tagName));
+    && (activeElement.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(activeElement.tagName));
+}
+
+function getNotFoundReloadKey() {
+  return `${NOT_FOUND_RELOAD_PREFIX}${window.location.pathname}${window.location.search}`;
+}
+
+function canAutoReloadNotFound() {
+  if (!props.isNotFound || hasEditedPageData.value || hasActiveEditor()) {
+    return false;
+  }
+  try {
+    return window.sessionStorage.getItem(getNotFoundReloadKey()) !== '1';
+  }
+  catch {
+    return false;
+  }
+}
+
+function markNotFoundAutoReloaded() {
+  try {
+    window.sessionStorage.setItem(getNotFoundReloadKey(), '1');
+  }
+  catch {
+    // Ignore storage quota / privacy mode errors.
+  }
 }
 
 function handleUpdateReady() {
+  if (canAutoReloadNotFound()) {
+    markNotFoundAutoReloaded();
+    void applyUpdate();
+    return;
+  }
   if (!props.isHomePage || hasVisitedToolPage.value || hasEditedPageData.value || hasActiveEditor()) {
     isVisible.value = true;
     return;
@@ -54,7 +88,7 @@ function handleUpdateReady() {
 
 function markPageDataEdited(event: Event) {
   const target = event.target;
-  if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
+  if (target instanceof HTMLElement && (target.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
     hasEditedPageData.value = true;
   }
 }
@@ -89,9 +123,16 @@ async function applyUpdate() {
   }
 }
 
-watch(() => props.isHomePage, (isHomePage) => {
-  if (!isHomePage) {
+watch(() => [props.isHomePage, props.isNotFound] as const, ([isHomePage, isNotFound]) => {
+  if (!isHomePage && !isNotFound) {
     hasVisitedToolPage.value = true;
+  }
+  if (isNotFound) {
+    if (registration?.waiting && navigator.serviceWorker?.controller) {
+      handleUpdateReady();
+      return;
+    }
+    void checkForUpdates(false, true);
   }
 });
 
@@ -140,7 +181,9 @@ onBeforeUnmount(() => {
       <div class="pwa-update-prompt__content">
         <strong>{{ $t('pwaUpdate.title') }}</strong>
         <p>{{ $t('pwaUpdate.description') }}</p>
-        <p v-if="updateError" class="pwa-update-prompt__error" role="alert">{{ $t('pwaUpdate.applyFailed') }}</p>
+        <p v-if="updateError" class="pwa-update-prompt__error" role="alert">
+          {{ $t('pwaUpdate.applyFailed') }}
+        </p>
         <div class="pwa-update-prompt__actions">
           <n-button size="small" :disabled="isUpdating" @click="isVisible = false">
             {{ $t('pwaUpdate.later') }}

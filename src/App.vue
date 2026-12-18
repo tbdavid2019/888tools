@@ -1,17 +1,18 @@
 <script setup lang="ts">
+import { darkTheme, NGlobalStyle, NMessageProvider, NNotificationProvider } from 'naive-ui';
 import { RouterView, useRoute } from 'vue-router';
-import { NGlobalStyle, NMessageProvider, NNotificationProvider, darkTheme } from 'naive-ui';
-import { darkThemeOverrides, lightThemeOverrides } from './themes';
-import { layouts } from './layouts';
-import { useStyleStore } from './stores/style.store';
 import BingBackground from './components/BingBackground.vue';
 import PwaInstallPrompt from './components/PwaInstallPrompt.vue';
 import PwaUpdatePrompt from './components/PwaUpdatePrompt.vue';
+import { layouts } from './layouts';
+import { useStyleStore } from './stores/style.store';
 import { kanagawaDarkPalette, kanagawaLightPalette } from './theme/palette';
+import { darkThemeOverrides, lightThemeOverrides } from './themes';
 
 const route = useRoute();
 const layout = computed(() => route?.meta?.layout ?? layouts.base);
 const isHomePage = computed(() => route.name === 'home');
+const isNotFoundPage = computed(() => route.name === 'NotFound');
 const styleStore = useStyleStore();
 
 const theme = computed(() => (styleStore.isDarkTheme ? darkTheme : null));
@@ -51,7 +52,7 @@ syncRef(
             <RouterView />
           </component>
           <PwaInstallPrompt />
-          <PwaUpdatePrompt :is-home-page="isHomePage" />
+          <PwaUpdatePrompt :is-home-page="isHomePage" :is-not-found="isNotFoundPage" />
         </NNotificationProvider>
       </NMessageProvider>
     </div>
