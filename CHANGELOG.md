@@ -33,6 +33,7 @@ All notable changes to this project will be documented in this file. See [standa
 - **Nginx 與 Vite PWA 優化**：`nginx.conf` 新增 `/assets/` `=404` 與 `immutable` 快取、app shell / `sw.js` `no-cache`；`vite.config.ts` manifest 色彩對齊 `#FFB010` / `#FFF0CC` 並將 precache 上限調降至 `8 MiB`。
 - **移除重複工具與雜物**：下線已被 `image-compression` 覆蓋的 `src/tools/image-converter/`（保留 `redirectFrom: ['/image-converter']`），刪除根目錄 `debug_tongwen_length.{js,ts}` 與 `image.png`。
 - **探索檔與文件同步**：`scripts/generate-discovery.mjs` 自動產生 `public/SKILL.md`（修正線上 404 與舊版漏工具／程式碼誤植問題）；同步更新 `docs/architecture.md`、`docs/webmcp.md`、`README.md`、`README.zh-TW.md`、`SKILL.md`、`index.html`（`lang="zh-TW"` 與誠實揭露模型下載）與 `color-contrast-checker/README.md`。
+- **修復 19 項 `tar` Dependabot 漏洞（18 high / 1 moderate）**：`package.json` `pnpm.overrides` 將 `tar` 從 `7.5.21` 升級至 `8.1.10`（涵蓋 `node-tar` OOM / symlink traversal / PAX header 等全部已回報問題）。
 - **移除 `flow.aiurl.tw` 第三方追蹤腳本**：從 `index.html` 徹底移除 `https://flow.aiurl.tw/script.js` 外部統計腳本。
 - **OpenSpec `p2p-file-transfer` 規格對齊與歸檔**：依實際 `src/tools/p2p-file-transfer/p2p-file-transfer.vue` 實作對齊規格（PeerJS 單一信令模式、`?connect=<peerId>` 自動連線連結、收端同意流程、`CHUNK_SIZE = 16384` (16 KB) 與 `MAX_BUFFER = 65536` (64 KB)），同步建立主規格 `openspec/specs/p2p-file-transfer/spec.md` 並將變更歸檔至 `openspec/changes/archive/2026-12-20-p2p-file-transfer/`。
 - **測試補齊**：擴充 `src/services/image/canvas.test.ts` 與 `src/components/PwaUpdatePrompt.test.ts`，並新增 `src/services/image/ai.test.ts` 與 `src/tools/gif-maker/gif-encoder.test.ts`。
