@@ -161,18 +161,63 @@ function buildLlmsTxt(tools, config) {
   return lines.join('\n');
 }
 
+async function readWebMcpToolNames() {
+  const indexSource = await readFile(path.join(rootDir, 'src', 'services', 'webmcp', 'tools', 'index.ts'), 'utf8');
+  const fileMatches = [...indexSource.matchAll(/from '\.\/([^']+)'/g)].map(match => match[1]);
+  const names = [];
+  for (const rel of [...new Set(fileMatches)]) {
+    try {
+      const toolSource = await readFile(path.join(rootDir, 'src', 'services', 'webmcp', 'tools', `${rel}.ts`), 'utf8');
+      for (const m of toolSource.matchAll(/name:\s*'([a-z0-9_]+)'/g)) {
+        names.push(m[1]);
+      }
+    }
+    catch {
+      // Skip non-matching modules.
+    }
+  }
+  return [...new Set(names)];
+}
+
+function buildSkillMd(tools, webMcpNames, config) {
+  const lines = [
+    '# 888 TOOL — Agent Skill Manifest',
+    '',
+    `> Live site: ${config.origin}`,
+    `> Discovery guide: ${toAbsoluteUrl('/llms.txt', config.origin)}`,
+    `> Auto-generated from \`src/tools/index.ts\` (${tools.length} tools) and \`src/services/webmcp/tools/\` (${webMcpNames.length} WebMCP tools).`,
+    '',
+    '## Available Web Tools',
+    '',
+    ...tools.map((tool) => {
+      const url = toAbsoluteUrl(tool.route, config.origin);
+      const desc = tool.description ? `: ${tool.description}` : '';
+      return `- [${tool.title}](${url})${desc}`;
+    }),
+    '',
+    '## WebMCP Tools (`document.modelContext`)',
+    '',
+    ...webMcpNames.map(name => `- \`${name}\``),
+    '',
+  ];
+  return lines.join('\n');
+}
+
 async function main() {
   const config = resolveSiteConfig(process.env);
   const tools = await readTools();
+  const webMcpNames = await readWebMcpToolNames();
   const toolRoutes = tools.map(t => t.route);
   const allRoutes = [...new Set([...staticRoutes, ...toolRoutes])].sort();
   const sitemapUrls = allRoutes.map(route => toAbsoluteUrl(route, config.origin));
+  const skillMd = buildSkillMd(tools, webMcpNames, config);
 
   await mkdir(wellKnownDir, { recursive: true });
   await writeFile(path.join(publicDir, 'robots.txt'), buildRobots(config), 'utf8');
   await writeFile(path.join(publicDir, 'sitemap.xml'), buildSitemap(sitemapUrls), 'utf8');
   await writeFile(path.join(wellKnownDir, 'api-catalog'), buildApiCatalog(config), 'utf8');
   await writeFile(path.join(publicDir, 'llms.txt'), buildLlmsTxt(tools, config), 'utf8');
+  await writeFile(path.join(publicDir, 'SKILL.md'), skillMd, 'utf8');
 }
 
 await main();

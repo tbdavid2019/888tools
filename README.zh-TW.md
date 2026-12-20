@@ -55,12 +55,12 @@
 
 - 🛡️ **100% 瀏覽器本機沙箱運算**：文字處理、圖片壓縮、PDF 去識別化、音訊轉寫皆在您的瀏覽器記憶體中完成，檔案與金鑰**絕不離線、絕不外傳伺服器**。
 - 🎨 **頂級視覺工藝 (2md Design System)**：全面導入 `2md.aiurl.tw` 經典暖奶油與深青海軍藍調色盤，嚴格符合 **WCAG 2.1 AA/AAA 最高無障礙對比標準**（內文對比高達 14.45:1），杜絕刺眼白底或低對比灰字。
-- 🤖 **原生支援 W3C WebMCP 標準**：領先業界整合 W3C WebMCP 規範，AI Agent 可透過 `document.modelContext` 原生呼叫 39+ 組前端工具，無需傳統 DOM 爬取或視訊辨識。
-- ⚡ **高效離線與智慧電視 (Smart TV) 相容**：具備 Playwright 靜態預渲染 (SSG)、JSON-LD 豐富摘要，並實作 ES2020 相容層與偽全螢幕回退，相容舊型電視與嵌入式螢幕。
+- 🤖 **原生支援 W3C WebMCP 標準**：領先業界整合 W3C WebMCP 規範，AI Agent 可透過 `document.modelContext` 原生呼叫 40 組前端工具，無需傳統 DOM 爬取或視訊辨識。
+- ⚡ **高效離線與智慧電視 (Smart TV) 相容**：具備純 Node 靜態預渲染 (SSG)、JSON-LD 豐富摘要，並實作 ES2020 相容層與偽全螢幕回退，相容舊型電視與嵌入式螢幕。
 
 ---
 
-## 核心分類與精選工具 (115+ 款)
+## 核心分類與精選工具 (127+ 款)
 
 ### 🎨 設計與色彩 (Design & Colors)
 - **[WCAG 色彩對比檢測器 (`/color-contrast-checker`)](./src/tools/color-contrast-checker/README.md)**：精確檢驗前背景色對比度（1.00:1 ~ 21.00:1）與 4 位小數相對亮度，支援 AA/AAA 大字與一般字及 SC 1.4.11 非文字 UI 元件檢驗、HSL/RGB 雙向滑桿、智慧無障礙修正建議（Auto-Fix）與可編輯排版預覽。
@@ -80,7 +80,7 @@
 ### 🖼️ 多媒體處理與 OCR (Multimedia & OCR)
 - **離線 OCR 文字辨識 (`/ocr-scanner`)**：內建 Tesseract.js 繁體中文與英文離線模型。
 - **AI 圖片去背 (`/remove-background`)**：基於 WebAssembly 離線移除照片背景。
-- **圖片與影片工具**：圖片壓縮 (`/image-compression`)、HEIC/PNG/JPG 轉檔 (`/image-converter`)、SVG 工具箱 (`/svg-tools`)、攝影機與麥克風測試 (`/mic-camera-tester`)。
+- **圖片與影片工具**：圖片壓縮與轉檔 (`/image-compression`，舊網址 `/image-converter` 自動重導)、SVG 工具箱 (`/svg-tools`)、攝影機與麥克風測試 (`/mic-camera-tester`)。
 - **語音與字幕**：即時會議字幕 (`/meeting-captions`)、AI 歌詞播放器 (`/lyric-player`)、音訊剪輯器 (`/audio-editor`)。
 
 ### 🔄 格式轉換與資料解析 (Converters & Data)
@@ -94,8 +94,8 @@
 
 | 文件名稱 | 內容說明 |
 | :--- | :--- |
-| 📖 **[W3C WebMCP 規範說明](./docs/webmcp.md)** | 39+ 組 WebMCP 工具定義、呼叫參數與 AI Agent 整合方式 |
-| 🏗️ **[系統架構與技術設計](./docs/architecture.md)** | Playwright 靜態預渲染 (SSG)、JSON-LD、2md 主題系統與電視相容層 |
+| 📖 **[W3C WebMCP 規範說明](./docs/webmcp.md)** | 40 組 WebMCP 工具定義、呼叫參數與 AI Agent 整合方式 |
+| 🏗️ **[系統架構與技術設計](./docs/architecture.md)** | 純 Node 靜態預渲染 (SSG)、JSON-LD、2md 主題系統與電視相容層 |
 | 💬 **[P2P 密聊通訊協定架構](./docs/p2p-chat-architecture.md)** | WebRTC DataChannel 拓撲、Durable Object 信令與端到端加密協議 |
 | 🎨 **[WCAG 色彩對比檢測器專文](./src/tools/color-contrast-checker/README.md)** | 相對亮度公式、WCAG 2.1 邊界門檻與 Auto-Fix 最佳化演算法 |
 | 📝 **[更新歷程紀錄](./CHANGELOG.md)** | 專案歷次版本詳細更新紀錄與修復清單 |
@@ -105,7 +105,7 @@
 ## 本地開發與快速開始
 
 ### 環境需求
-- **Node.js**：`>= 20.0.0`（建議使用 `.nvmrc` 中的 `20.12.0` 或更高版本）
+- **Node.js**：`>= 22.0.0`（建議使用 `.nvmrc` 中的 `26.13.1`）
 - **套件管理器**：`pnpm >= 9.0.0`
 
 ### 1. 安裝依賴與啟動開發伺服器
@@ -119,7 +119,7 @@ pnpm dev
 
 ### 2. 生產環境編譯與預渲染 (SSG)
 ```bash
-# 包含探索檔生成、vue-tsc 型別校驗、Vite 打包與 Playwright 預渲染
+# 包含探索檔生成、vue-tsc 型別校驗、Vite 打包與純 Node HTML 預渲染
 pnpm build
 
 # 本地預覽生產建置
@@ -143,7 +143,7 @@ pnpm lint
 ```bash
 pnpm run script:create:tool my-new-tool
 ```
-腳本將自動在 `src/tools/my-new-tool/` 生成 Vue 元件、定義檔與測試檔案，並在 `src/tools/index.ts` 註冊匯入。
+腳本將自動在 `src/tools/my-new-tool/` 生成 Vue 元件、定義檔與測試檔案，並在 `src/tools/index.ts` 插入匯入（再手動加入 `toolsByCategory` 即可上線）。
 
 ---
 

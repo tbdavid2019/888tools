@@ -49,7 +49,6 @@ import { tool as idPhotoMaker } from './id-photo-maker';
 import { tool as imageAnnotator } from './image-annotator';
 import { tool as imageCollage } from './image-collage';
 import { tool as imageCompression } from './image-compression';
-import { tool as imageConverter } from './image-converter';
 import { tool as imageUpscaler } from './image-upscaler';
 import { tool as imageWatermark } from './image-watermark';
 import { tool as baseConverter } from './integer-base-converter';
@@ -216,7 +215,6 @@ export const toolsByCategory: ToolCategory[] = [
       idPhotoMaker,
       imageUpscaler,
       imageCompression,
-      imageConverter,
       gifMaker,
       imageAnnotator,
       imageCollage,

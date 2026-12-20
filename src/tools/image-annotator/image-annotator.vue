@@ -5,12 +5,17 @@ import {
   canvasToBlob,
   createCanvas,
   downloadBlob,
+  fitWithinCanvasLimits,
   get2dContext,
   getBaseName,
+  isSupportedImageFile,
   loadImageFromBlob,
 } from '@/services/image/canvas';
 
 type DrawMode = 'mosaic' | 'pen' | 'rect';
+
+const MAX_HISTORY_BYTES = 160 * 1024 * 1024;
+const MAX_HISTORY_ITEMS = 12;
 
 const { t } = useI18n();
 const message = useMessage();
@@ -22,11 +27,16 @@ const strokeColor = ref('#ff3b30');
 
 const sourceFile = ref<File | null>(null);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
-const history = ref<ImageData[]>([]);
-const originalSnapshot = ref<ImageData | null>(null);
-
+// Keep large ImageData snapshots outside Vue reactivity to prevent memory and proxy overhead.
+const historyStack: ImageData[] = [];
+const historyCount = ref(0);
+const hasOriginal = ref(false);
+let originalSnapshot: ImageData | null = null;
 let dragStart: { x: number; y: number } | null = null;
 let strokePreviewBase: ImageData | null = null;
+let pendingPoint: { x: number; y: number } | null = null;
+let rafId: number | null = null;
+let historyBytes = 0;
 
 const modeOptions = computed(() => [
   {
@@ -43,7 +53,17 @@ const modeOptions = computed(() => [
   },
 ]);
 
+function clearHistory(): void {
+  historyStack.length = 0;
+  historyBytes = 0;
+  historyCount.value = 0;
+}
+
 async function handleFileUpload(file: File): Promise<void> {
+  if (!isSupportedImageFile(file)) {
+    message.warning(t('tools.image-annotator.loadError', 'Unsupported image file'));
+    return;
+  }
   try {
     const loaded = await loadImageFromBlob(file);
     try {
@@ -53,12 +73,14 @@ async function handleFileUpload(file: File): Promise<void> {
       if (!canvas) {
         return;
       }
-      canvas.width = loaded.width;
-      canvas.height = loaded.height;
+      const fitted = fitWithinCanvasLimits(loaded.width, loaded.height);
+      canvas.width = fitted.width;
+      canvas.height = fitted.height;
       const ctx = get2dContext(canvas);
-      ctx.drawImage(loaded.img, 0, 0);
-      originalSnapshot.value = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      history.value = [];
+      ctx.drawImage(loaded.img, 0, 0, canvas.width, canvas.height);
+      originalSnapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      hasOriginal.value = true;
+      clearHistory();
     }
     finally {
       loaded.revoke();
@@ -67,13 +89,19 @@ async function handleFileUpload(file: File): Promise<void> {
   catch (err) {
     message.error(err instanceof Error
       ? err.message
-      : 'Failed to load image');
+      : t('tools.image-annotator.loadError', 'Failed to load image'));
   }
 }
 
-function getCanvasPoint(event: PointerEvent): { x: number; y: number } {
-  const canvas = canvasRef.value!;
+function getCanvasPoint(event: PointerEvent): { x: number; y: number } | null {
+  const canvas = canvasRef.value;
+  if (!canvas) {
+    return null;
+  }
   const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) {
+    return null;
+  }
   return {
     x: ((event.clientX - rect.left) * canvas.width) / rect.width,
     y: ((event.clientY - rect.top) * canvas.height) / rect.height,
@@ -85,11 +113,25 @@ function pushSnapshot(): void {
   if (!canvas) {
     return;
   }
-  const ctx = get2dContext(canvas);
-  history.value.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
-  if (history.value.length > 25) {
-    history.value.shift();
+  const snap = get2dContext(canvas).getImageData(0, 0, canvas.width, canvas.height);
+  historyStack.push(snap);
+  historyBytes += snap.data.byteLength;
+  while (historyStack.length > MAX_HISTORY_ITEMS || (historyStack.length > 2 && historyBytes > MAX_HISTORY_BYTES)) {
+    const dropped = historyStack.shift();
+    if (dropped) {
+      historyBytes -= dropped.data.byteLength;
+    }
   }
+  historyCount.value = historyStack.length;
+}
+
+function popSnapshot(): ImageData | undefined {
+  const prev = historyStack.pop();
+  if (prev) {
+    historyBytes -= prev.data.byteLength;
+  }
+  historyCount.value = historyStack.length;
+  return prev;
 }
 
 function applyMosaic(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, x: number, y: number, w: number, h: number): void {
@@ -111,49 +153,19 @@ function applyMosaic(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, x
   ctx.restore();
 }
 
-function onPointerDown(event: PointerEvent): void {
-  const canvas = canvasRef.value;
-  if (!canvas) {
-    return;
-  }
-  pushSnapshot();
-  dragStart = getCanvasPoint(event);
-  if (mode.value !== 'pen') {
-    strokePreviewBase = get2dContext(canvas).getImageData(0, 0, canvas.width, canvas.height);
-  }
-  canvas.setPointerCapture(event.pointerId);
-}
-
-function onPointerMove(event: PointerEvent): void {
-  if (!dragStart || !canvasRef.value) {
+function drawPreviewFrame(): void {
+  rafId = null;
+  if (!dragStart || !pendingPoint || !canvasRef.value || !strokePreviewBase) {
     return;
   }
   const canvas = canvasRef.value;
   const ctx = get2dContext(canvas);
-  const current = getCanvasPoint(event);
-
-  if (mode.value === 'pen') {
-    ctx.strokeStyle = strokeColor.value;
-    ctx.lineWidth = Math.max(1, strokeWidth.value * (canvas.width / 800));
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(dragStart.x, dragStart.y);
-    ctx.lineTo(current.x, current.y);
-    ctx.stroke();
-    dragStart = current;
-    return;
-  }
-
-  if (!strokePreviewBase) {
-    return;
-  }
   ctx.putImageData(strokePreviewBase, 0, 0);
 
-  const x = Math.min(dragStart.x, current.x);
-  const y = Math.min(dragStart.y, current.y);
-  const w = Math.abs(current.x - dragStart.x);
-  const h = Math.abs(current.y - dragStart.y);
+  const x = Math.min(dragStart.x, pendingPoint.x);
+  const y = Math.min(dragStart.y, pendingPoint.y);
+  const w = Math.abs(pendingPoint.x - dragStart.x);
+  const h = Math.abs(pendingPoint.y - dragStart.y);
 
   if (mode.value === 'mosaic') {
     ctx.save();
@@ -172,15 +184,88 @@ function onPointerMove(event: PointerEvent): void {
   }
 }
 
-function onPointerUp(event: PointerEvent): void {
+function onPointerDown(event: PointerEvent): void {
+  const canvas = canvasRef.value;
+  const pt = getCanvasPoint(event);
+  if (!canvas || !pt) {
+    return;
+  }
+  pushSnapshot();
+  dragStart = pt;
+  pendingPoint = pt;
+  if (mode.value !== 'pen') {
+    strokePreviewBase = get2dContext(canvas).getImageData(0, 0, canvas.width, canvas.height);
+  }
+  try {
+    canvas.setPointerCapture(event.pointerId);
+  }
+  catch {
+    // Ignore pointer capture errors on synthetic events.
+  }
+}
+
+function onPointerMove(event: PointerEvent): void {
   if (!dragStart || !canvasRef.value) {
+    return;
+  }
+  const current = getCanvasPoint(event);
+  if (!current) {
     return;
   }
   const canvas = canvasRef.value;
   const ctx = get2dContext(canvas);
-  const current = getCanvasPoint(event);
 
-  if (mode.value !== 'pen' && strokePreviewBase) {
+  if (mode.value === 'pen') {
+    ctx.strokeStyle = strokeColor.value;
+    ctx.lineWidth = Math.max(1, strokeWidth.value * (canvas.width / 800));
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(dragStart.x, dragStart.y);
+    ctx.lineTo(current.x, current.y);
+    ctx.stroke();
+    dragStart = current;
+    return;
+  }
+
+  pendingPoint = current;
+  if (rafId === null) {
+    rafId = window.requestAnimationFrame(drawPreviewFrame);
+  }
+}
+
+function cancelActiveStroke(): void {
+  if (rafId !== null) {
+    window.cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  if (dragStart && canvasRef.value) {
+    const prev = popSnapshot();
+    if (strokePreviewBase) {
+      get2dContext(canvasRef.value).putImageData(strokePreviewBase, 0, 0);
+    }
+    else if (prev) {
+      get2dContext(canvasRef.value).putImageData(prev, 0, 0);
+    }
+  }
+  dragStart = null;
+  pendingPoint = null;
+  strokePreviewBase = null;
+}
+
+function onPointerUp(event: PointerEvent): void {
+  if (!dragStart || !canvasRef.value) {
+    return;
+  }
+  if (rafId !== null) {
+    window.cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  const canvas = canvasRef.value;
+  const ctx = get2dContext(canvas);
+  const current = getCanvasPoint(event) ?? pendingPoint;
+
+  if (mode.value !== 'pen' && strokePreviewBase && current) {
     ctx.putImageData(strokePreviewBase, 0, 0);
     const x = Math.min(dragStart.x, current.x);
     const y = Math.min(dragStart.y, current.y);
@@ -200,16 +285,17 @@ function onPointerUp(event: PointerEvent): void {
       }
     }
     else {
-      history.value.pop();
+      popSnapshot();
     }
   }
 
   dragStart = null;
+  pendingPoint = null;
   strokePreviewBase = null;
 }
 
 function undo(): void {
-  const prev = history.value.pop();
+  const prev = popSnapshot();
   if (!prev || !canvasRef.value) {
     return;
   }
@@ -217,28 +303,58 @@ function undo(): void {
 }
 
 function resetImage(): void {
-  if (!originalSnapshot.value || !canvasRef.value) {
+  if (!originalSnapshot || !canvasRef.value) {
     return;
   }
   pushSnapshot();
-  get2dContext(canvasRef.value).putImageData(originalSnapshot.value, 0, 0);
+  get2dContext(canvasRef.value).putImageData(originalSnapshot, 0, 0);
 }
 
 async function downloadResult(): Promise<void> {
   if (!canvasRef.value || !sourceFile.value) {
     return;
   }
-  const blob = await canvasToBlob(canvasRef.value, 'image/png');
-  downloadBlob(blob, `${getBaseName(sourceFile.value.name)}-annotated.png`);
+  try {
+    const blob = await canvasToBlob(canvasRef.value, 'image/png');
+    downloadBlob(blob, `${getBaseName(sourceFile.value.name)}-annotated.png`);
+  }
+  catch (err) {
+    message.error(err instanceof Error ? err.message : t('tools.image-annotator.loadError', 'Export failed'));
+  }
 }
 
 function clearAll(): void {
+  if (rafId !== null) {
+    window.cancelAnimationFrame(rafId);
+    rafId = null;
+  }
   sourceFile.value = null;
-  history.value = [];
-  originalSnapshot.value = null;
+  clearHistory();
+  originalSnapshot = null;
+  hasOriginal.value = false;
   dragStart = null;
+  pendingPoint = null;
   strokePreviewBase = null;
 }
+
+function onWindowKeydown(event: KeyboardEvent): void {
+  if (!sourceFile.value || historyCount.value === 0) {
+    return;
+  }
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+    event.preventDefault();
+    undo();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onWindowKeydown);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onWindowKeydown);
+  clearAll();
+});
 </script>
 
 <template>
@@ -253,10 +369,14 @@ function clearAll(): void {
       <c-card>
         <div class="flex flex-wrap items-end gap-4">
           <div class="min-w-180px">
-            <div class="mb-1 text-sm font-medium">
+            <label for="annotator-mode" class="mb-1 block text-sm font-medium">
               {{ t('tools.image-annotator.modeLabel') }}
-            </div>
-            <n-select v-model:value="mode" :options="modeOptions" />
+            </label>
+            <n-select
+              v-model:value="mode"
+              :input-props="{ id: 'annotator-mode' }"
+              :options="modeOptions"
+            />
           </div>
 
           <div v-if="mode === 'mosaic'" class="w-150px">
@@ -282,46 +402,48 @@ function clearAll(): void {
           </template>
 
           <div class="ml-auto flex flex-wrap gap-2">
-            <c-button :disabled="history.length === 0" @click="undo">
+            <n-button :disabled="historyCount === 0" @click="undo">
               <template #icon>
                 <n-icon :component="ArrowBackUp" />
               </template>
               {{ t('tools.image-annotator.undo') }}
-            </c-button>
-            <c-button :disabled="!originalSnapshot" @click="resetImage">
+            </n-button>
+            <n-button :disabled="!hasOriginal" @click="resetImage">
               <template #icon>
                 <n-icon :component="Refresh" />
               </template>
               {{ t('tools.image-annotator.reset') }}
-            </c-button>
-            <c-button type="primary" @click="downloadResult">
+            </n-button>
+            <n-button type="primary" @click="downloadResult">
               <template #icon>
                 <n-icon :component="Download" />
               </template>
               {{ t('tools.image-annotator.download') }}
-            </c-button>
-            <c-button type="error" secondary @click="clearAll">
+            </n-button>
+            <n-button type="error" secondary @click="clearAll">
               <template #icon>
                 <n-icon :component="Trash" />
               </template>
               {{ t('tools.image-annotator.clear') }}
-            </c-button>
+            </n-button>
           </div>
         </div>
       </c-card>
 
       <c-card>
-        <div class="mb-2 text-xs opacity-75">
+        <div class="mb-2 text-xs opacity-80">
           {{ t('tools.image-annotator.canvasHint') }}
         </div>
-        <div class="flex justify-center overflow-auto rounded-lg bg-gray-100/70 p-2 dark:bg-zinc-900/60">
+        <div class="flex justify-center overflow-auto rounded-lg bg-background p-2">
           <canvas
             ref="canvasRef"
-            class="max-h-600px max-w-full cursor-crosshair touch-none border border-gray-300 rounded shadow-sm dark:border-zinc-700"
+            :aria-label="t('tools.image-annotator.canvasHint')"
+            class="max-h-600px max-w-full cursor-crosshair touch-none rounded shadow-sm"
             @pointerdown="onPointerDown"
             @pointermove="onPointerMove"
             @pointerup="onPointerUp"
-            @pointercancel="onPointerUp"
+            @pointercancel="cancelActiveStroke"
+            @lostpointercapture="cancelActiveStroke"
           />
         </div>
       </c-card>

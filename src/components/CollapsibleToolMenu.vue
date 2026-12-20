@@ -95,19 +95,21 @@ watch(
 
   <template v-else>
     <div v-for="{ name, tools, count, isCollapsed } of menuOptions" :key="name" class="category-group">
-      <div
+      <button
+        type="button"
         class="menu-category-btn"
         :class="{ 'is-open': !isCollapsed }"
+        :aria-expanded="!isCollapsed"
         @click="toggleCategoryCollapse({ name })"
       >
         <div class="category-left">
-          <span class="category-chevron" :class="{ 'is-rotated': !isCollapsed }">
+          <span class="category-chevron" :class="{ 'is-rotated': !isCollapsed }" aria-hidden="true">
             <icon-mdi-chevron-right />
           </span>
           <span class="menu-category-label">{{ name }}</span>
         </div>
         <span class="category-count-pill">{{ count }}</span>
-      </div>
+      </button>
 
       <n-collapse-transition :show="!isCollapsed">
         <div class="menu-items-container">
@@ -143,6 +145,11 @@ watch(
   display: flex;
   align-items: center;
   justify-content: space-between;
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
   padding: 8px 10px;
   border-radius: 12px;
   cursor: pointer;
@@ -152,6 +159,11 @@ watch(
 
   &:hover {
     background: rgba(255, 176, 16, 0.22);
+  }
+
+  &:focus-visible {
+    outline: 2px solid v-bind('activePalette.accent');
+    outline-offset: 2px;
   }
 
   &.is-open {

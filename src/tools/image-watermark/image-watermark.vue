@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Download, FileZip, Trash } from '@vicons/tabler';
+import { watchDebounced } from '@vueuse/core';
 import { useMessage } from 'naive-ui';
 import {
   canvasToBlob,
@@ -11,6 +12,7 @@ import {
   isSupportedImageFile,
   loadImageFromBlob,
 } from '@/services/image/canvas';
+import { generateRandomId } from '@/utils/random';
 
 type WatermarkPos = 'br' | 'bl' | 'tr' | 'tl' | 'c' | 'tile';
 
@@ -33,6 +35,8 @@ const color = ref('#ffffff');
 const items = ref<WatermarkItem[]>([]);
 const isProcessing = ref(false);
 const isZipping = ref(false);
+let renderGeneration = 0;
+let isUnmounted = false;
 
 const positionOptions = computed(() => [
   {
@@ -61,21 +65,17 @@ const positionOptions = computed(() => [
   },
 ]);
 
-const doneItems = computed(() => items.value.filter(i => i.outputBlob !== null));
+const doneItems = computed(() => items.value.filter((i): i is WatermarkItem & { outputBlob: Blob } => i.outputBlob !== null));
 
-function generateId(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-async function renderItem(item: WatermarkItem): Promise<void> {
+async function renderItem(item: WatermarkItem, generation: number): Promise<void> {
   const loaded = await loadImageFromBlob(item.file);
   try {
     const canvas = createCanvas(loaded.width, loaded.height);
     const ctx = get2dContext(canvas);
-    ctx.drawImage(loaded.img, 0, 0);
+    ctx.drawImage(loaded.img, 0, 0, canvas.width, canvas.height);
 
     const fontSize = Math.max(12, (canvas.width * sizePercent.value) / 100);
-    ctx.font = `600 ${fontSize}px sans-serif`;
+    ctx.font = `600 ${fontSize}px 'Gen Jyuu Gothic', 'Noto Sans TC', sans-serif`;
     ctx.fillStyle = color.value;
     ctx.globalAlpha = opacity.value / 100;
     ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
@@ -89,16 +89,19 @@ async function renderItem(item: WatermarkItem): Promise<void> {
       ctx.save();
       ctx.translate(canvas.width / 2, canvas.height / 2);
       ctx.rotate(-Math.PI / 7);
+      // Cover the full diagonal so tall/narrow screenshots never leave blank corners.
+      const diag = Math.hypot(canvas.width, canvas.height);
       const stepY = fontSize * 4;
       const stepX = Math.max(fontSize * 3, textWidth + fontSize * 3);
-      for (let y = -canvas.height; y < canvas.height; y += stepY) {
-        for (let x = -canvas.width; x < canvas.width; x += stepX) {
+      for (let y = -diag; y < diag; y += stepY) {
+        for (let x = -diag; x < diag; x += stepX) {
           ctx.fillText(label, x, y);
         }
       }
       ctx.restore();
     }
     else {
+      ctx.textBaseline = position.value === 'c' ? 'middle' : 'alphabetic';
       const x = position.value.includes('r')
         ? canvas.width - textWidth - pad
         : position.value === 'c'
@@ -113,6 +116,9 @@ async function renderItem(item: WatermarkItem): Promise<void> {
     }
 
     const blob = await canvasToBlob(canvas, 'image/png');
+    if (isUnmounted || generation !== renderGeneration || !items.value.some(i => i.id === item.id)) {
+      return;
+    }
     if (item.outputUrl) {
       URL.revokeObjectURL(item.outputUrl);
     }
@@ -128,19 +134,30 @@ async function applyAll(): Promise<void> {
   if (items.value.length === 0) {
     return;
   }
+  const generation = ++renderGeneration;
   isProcessing.value = true;
   try {
-    for (const item of items.value) {
-      await renderItem(item);
+    for (const item of [...items.value]) {
+      if (isUnmounted || generation !== renderGeneration) {
+        break;
+      }
+      if (!items.value.some(i => i.id === item.id)) {
+        continue;
+      }
+      await renderItem(item, generation);
     }
   }
   catch (err) {
-    message.error(err instanceof Error
-      ? err.message
-      : 'Watermark failed');
+    if (!isUnmounted && generation === renderGeneration) {
+      message.error(err instanceof Error
+        ? err.message
+        : t('tools.image-watermark.failed', 'Watermark failed'));
+    }
   }
   finally {
-    isProcessing.value = false;
+    if (generation === renderGeneration) {
+      isProcessing.value = false;
+    }
   }
 }
 
@@ -151,7 +168,7 @@ async function handleFilesUpload(files: File[]): Promise<void> {
   }
   for (const file of valid) {
     items.value.push({
-      id: generateId(),
+      id: generateRandomId(),
       name: file.name,
       file,
       outputUrl: null,
@@ -169,11 +186,14 @@ async function downloadAllZip(): Promise<void> {
   try {
     await downloadZip(
       doneItems.value.map(item => ({
-        blob: item.outputBlob!,
+        blob: item.outputBlob,
         name: `${getBaseName(item.name)}-watermark.png`,
       })),
       'watermarked-images.zip',
     );
+  }
+  catch (err) {
+    message.error(err instanceof Error ? err.message : t('tools.image-watermark.failed', 'ZIP export failed'));
   }
   finally {
     isZipping.value = false;
@@ -192,37 +212,28 @@ function removeItem(id: string): void {
 }
 
 function clearAll(): void {
+  renderGeneration++;
   for (const item of items.value) {
     if (item.outputUrl) {
       URL.revokeObjectURL(item.outputUrl);
     }
   }
   items.value = [];
+  isProcessing.value = false;
 }
 
-let timer: number | null = null;
-watch([
-  text,
-  position,
-  opacity,
-  sizePercent,
-  color,
-], () => {
-  if (items.value.length === 0) {
-    return;
-  }
-  if (timer !== null) {
-    window.clearTimeout(timer);
-  }
-  timer = window.setTimeout(() => {
-    applyAll();
-  }, 180);
-});
+watchDebounced(
+  [text, position, opacity, sizePercent, color],
+  () => {
+    if (items.value.length > 0) {
+      void applyAll();
+    }
+  },
+  { debounce: 180 },
+);
 
 onBeforeUnmount(() => {
-  if (timer !== null) {
-    window.clearTimeout(timer);
-  }
+  isUnmounted = true;
   clearAll();
 });
 </script>
@@ -238,10 +249,14 @@ onBeforeUnmount(() => {
           <c-input-text v-model:value="text" />
         </div>
         <div>
-          <div class="mb-1 text-sm">
+          <label for="watermark-position" class="mb-1 block text-sm">
             {{ t('tools.image-watermark.positionLabel') }}
-          </div>
-          <n-select v-model:value="position" :options="positionOptions" />
+          </label>
+          <n-select
+            v-model:value="position"
+            :input-props="{ id: 'watermark-position' }"
+            :options="positionOptions"
+          />
         </div>
         <div>
           <div class="mb-1 text-sm">
@@ -264,7 +279,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div v-if="items.length > 0" class="flex flex-wrap gap-2">
-          <c-button
+          <n-button
             v-if="doneItems.length > 1"
             type="primary"
             :loading="isZipping"
@@ -275,13 +290,13 @@ onBeforeUnmount(() => {
               <n-icon :component="FileZip" />
             </template>
             {{ t('tools.image-watermark.downloadZip', { count: doneItems.length }) }}
-          </c-button>
-          <c-button type="error" secondary @click="clearAll">
+          </n-button>
+          <n-button type="error" secondary @click="clearAll">
             <template #icon>
               <n-icon :component="Trash" />
             </template>
             {{ t('tools.image-watermark.clear') }}
-          </c-button>
+          </n-button>
         </div>
       </div>
     </c-card>
@@ -295,7 +310,7 @@ onBeforeUnmount(() => {
 
     <div v-if="items.length > 0" class="grid grid-cols-1 gap-4 lg:grid-cols-3 sm:grid-cols-2">
       <n-card v-for="item in items" :key="item.id" size="small">
-        <div class="aspect-square flex items-center justify-center overflow-hidden rounded bg-gray-100 dark:bg-zinc-900">
+        <div class="aspect-square flex items-center justify-center overflow-hidden rounded bg-background p-1">
           <img
             v-if="item.outputUrl"
             :src="item.outputUrl"
@@ -308,17 +323,24 @@ onBeforeUnmount(() => {
           <span class="truncate text-xs font-medium" :title="item.name">{{ item.name }}</span>
           <div class="flex items-center gap-1">
             <n-button
-              size="tiny"
+              size="small"
               secondary
               type="primary"
               :disabled="!item.outputBlob"
+              :aria-label="`${t('tools.image-watermark.download', 'Download')}: ${item.name}`"
               @click="item.outputBlob && downloadBlob(item.outputBlob, `${getBaseName(item.name)}-watermark.png`)"
             >
               <template #icon>
                 <n-icon :component="Download" />
               </template>
             </n-button>
-            <n-button size="tiny" quaternary type="error" @click="removeItem(item.id)">
+            <n-button
+              size="small"
+              quaternary
+              type="error"
+              :aria-label="`${t('tools.image-watermark.clear')}: ${item.name}`"
+              @click="removeItem(item.id)"
+            >
               <template #icon>
                 <n-icon :component="Trash" />
               </template>

@@ -6,6 +6,38 @@ export interface LoadedImage {
   revoke: () => void;
 }
 
+export const MAX_CANVAS_SIDE = 8192;
+export const MAX_CANVAS_PIXELS = 16_777_216;
+
+/** Scale dimensions proportionally to fit within safe browser canvas limits (iOS Safari 16.7 MP). */
+export function fitWithinCanvasLimits(
+  width: number,
+  height: number,
+  maxSide = MAX_CANVAS_SIDE,
+  maxPixels = MAX_CANVAS_PIXELS,
+): { width: number; height: number; scaled: boolean } {
+  const safeW = Math.max(1, Math.round(width));
+  const safeH = Math.max(1, Math.round(height));
+  let scale = 1;
+
+  if (safeW > maxSide || safeH > maxSide) {
+    scale = Math.min(scale, maxSide / Math.max(safeW, safeH));
+  }
+  const pixels = safeW * safeH;
+  if (pixels > maxPixels) {
+    scale = Math.min(scale, Math.sqrt(maxPixels / pixels));
+  }
+
+  if (scale >= 1) {
+    return { width: safeW, height: safeH, scaled: false };
+  }
+  return {
+    width: Math.max(1, Math.floor(safeW * scale)),
+    height: Math.max(1, Math.floor(safeH * scale)),
+    scaled: true,
+  };
+}
+
 /** Load an image File/Blob into an HTMLImageElement along with a revoke helper. */
 export function loadImageFromBlob(file: Blob): Promise<LoadedImage> {
   return new Promise((resolve, reject) => {
@@ -20,21 +52,20 @@ export function loadImageFromBlob(file: Blob): Promise<LoadedImage> {
         revoke: () => URL.revokeObjectURL(url),
       });
     };
-    img.onerror = (err) => {
+    img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(err instanceof Error
-        ? err
-        : new Error('Failed to load image'));
+      reject(new Error(`Failed to load image (${file.type || 'unknown type'}, ${file.size} bytes)`));
     };
     img.src = url;
   });
 }
 
-/** Create a canvas with the specified pixel dimensions. */
+/** Create a canvas clamped to safe pixel dimensions. */
 export function createCanvas(width: number, height: number): HTMLCanvasElement {
+  const fitted = fitWithinCanvasLimits(width, height);
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(width));
-  canvas.height = Math.max(1, Math.round(height));
+  canvas.width = fitted.width;
+  canvas.height = fitted.height;
   return canvas;
 }
 
@@ -83,6 +114,29 @@ export function getExtensionForMime(mimeType: string): string {
   return map[mimeType] ?? 'png';
 }
 
+/** Deduplicate filenames inside a ZIP archive so entries never silently overwrite each other. */
+export function dedupeZipNames(names: string[]): string[] {
+  const used = new Map<string, number>();
+  return names.map((rawName) => {
+    const count = used.get(rawName) ?? 0;
+    used.set(rawName, count + 1);
+    if (count === 0) {
+      return rawName;
+    }
+    const dotIndex = rawName.lastIndexOf('.');
+    const base = dotIndex > 0 ? rawName.slice(0, dotIndex) : rawName;
+    const ext = dotIndex > 0 ? rawName.slice(dotIndex) : '';
+    let candidate = `${base}-${count + 1}${ext}`;
+    while (used.has(candidate)) {
+      const next = (used.get(rawName) ?? count + 1) + 1;
+      used.set(rawName, next);
+      candidate = `${base}-${next}${ext}`;
+    }
+    used.set(candidate, 1);
+    return candidate;
+  });
+}
+
 /** Trigger a browser download for a Blob and revoke its temporary object URL. */
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -92,15 +146,16 @@ export function downloadBlob(blob: Blob, filename: string): void {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** Package multiple Blobs into a ZIP archive and trigger download. */
+/** Package multiple Blobs into a ZIP archive (with filename deduplication) and trigger download. */
 export async function downloadZip(items: Array<{ blob: Blob; name: string }>, zipName: string): Promise<void> {
   const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
-  for (const item of items) {
-    zip.file(item.name, item.blob);
+  const uniqueNames = dedupeZipNames(items.map(item => item.name));
+  for (let i = 0; i < items.length; i++) {
+    zip.file(uniqueNames[i], items[i].blob);
   }
   const archive = await zip.generateAsync({ type: 'blob' });
   downloadBlob(archive, zipName);
@@ -116,13 +171,17 @@ export function formatBytes(bytes: number): string {
   if (bytes <= 0) {
     return '0 B';
   }
-  if (bytes < 1024) {
-    return `${bytes} B`;
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex++;
   }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
+  if (unitIndex === 0) {
+    return `${Math.round(value)} B`;
   }
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${value.toFixed(unitIndex === 1 ? 1 : 2)} ${units[unitIndex]}`;
 }
 
 /** Draw an image onto a canvas rectangle using CSS object-fit: cover cropping. */
@@ -155,13 +214,17 @@ export function drawImageCover(
   ctx.restore();
 }
 
-/** Check whether a File is a supported image by MIME type or filename extension. */
+/** Check whether a File is a supported raster image by MIME type or filename extension. */
 export function isSupportedImageFile(file: File, allowHeic = false): boolean {
-  if (file.type.startsWith('image/')) {
+  const mime = file.type.toLowerCase();
+  if (mime === 'image/svg+xml') {
+    return false;
+  }
+  if (mime.startsWith('image/')) {
     return true;
   }
   const extPattern = allowHeic
-    ? /\.(?:png|jpe?g|webp|avif|bmp|gif|heic)$/i
+    ? /\.(?:png|jpe?g|webp|avif|bmp|gif|hei[cf])$/i
     : /\.(?:png|jpe?g|webp|avif|bmp|gif)$/i;
   return extPattern.test(file.name);
 }

@@ -1,5 +1,8 @@
 <script lang="ts" setup>
 import _ from 'lodash';
+import { useI18n } from 'vue-i18n';
+import { useStyleStore } from '@/stores/style.store';
+import { kanagawaDarkPalette, kanagawaLightPalette } from '@/theme/palette';
 
 const props = withDefaults(defineProps<{
   multiple?: boolean
@@ -8,7 +11,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   multiple: false,
   accept: undefined,
-  title: 'Drag and drop files here, or click to select files',
+  title: undefined,
 });
 
 const emit = defineEmits<{
@@ -16,7 +19,15 @@ const emit = defineEmits<{
   (event: 'fileUpload', file: File): void
 }>();
 
+const { t } = useI18n();
+const styleStore = useStyleStore();
+const palette = computed(() => (styleStore.isDarkTheme ? kanagawaDarkPalette : kanagawaLightPalette));
+const ctaTextColor = computed(() => (styleStore.isDarkTheme ? '#2B251A' : '#FFF9E8'));
 const { multiple } = toRefs(props);
+
+const displayTitle = computed(() => props.title ?? t('components.fileUpload.title', 'Drag and drop files here, or click to select files'));
+const orLabel = computed(() => t('components.fileUpload.or', 'or'));
+const browseLabel = computed(() => t('components.fileUpload.browse', 'Browse files'));
 
 const isOverDropZone = ref(false);
 let dragCounter = 0;
@@ -25,6 +36,13 @@ const fileInput = ref<HTMLInputElement | null>(null);
 
 function triggerFileInput() {
   fileInput.value?.click();
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    triggerFileInput();
+  }
 }
 
 function handleFileInput(event: Event) {
@@ -81,12 +99,13 @@ function handleUpload(files: FileList | null | undefined) {
 
 <template>
   <div
-    class="flex flex-col cursor-pointer items-center justify-center border-2px border-gray-300 dark:border-zinc-700 border-opacity-50 rounded-xl border-dashed p-8 transition-all duration-200"
-    :class="{
-      'border-primary border-opacity-100 bg-primary/10 shadow-sm scale-[1.008] ring-2 ring-primary/20': isOverDropZone,
-      'hover:border-primary hover:bg-gray-50/50 dark:hover:bg-zinc-800/20': !isOverDropZone,
-    }"
+    role="button"
+    tabindex="0"
+    :aria-label="displayTitle"
+    class="c-file-upload"
+    :class="{ 'is-over': isOverDropZone }"
     @click="triggerFileInput"
+    @keydown="onKeydown"
     @dragenter="onDragEnter"
     @dragover.prevent="onDragOver"
     @dragleave="onDragLeave"
@@ -96,29 +115,122 @@ function handleUpload(files: FileList | null | undefined) {
       ref="fileInput"
       type="file"
       class="hidden"
+      tabindex="-1"
+      aria-hidden="true"
       :multiple="multiple"
       :accept="accept"
       @change="handleFileInput"
     >
-    <div class="flex flex-col items-center justify-center w-full pointer-events-none">
+    <div class="c-file-upload__inner">
       <slot>
-        <span op-70 class="text-center font-medium">
-          {{ title }}
+        <span class="c-file-upload__title">
+          {{ displayTitle }}
         </span>
 
-        <!-- separator -->
-        <div my-4 w-full flex items-center justify-center op-70>
-          <div class="h-1px max-w-100px flex-1 bg-gray-300 dark:bg-zinc-700 op-50" />
-          <div class="mx-2 text-gray-400 text-xs uppercase tracking-wider">
-            or
-          </div>
-          <div class="h-1px max-w-100px flex-1 bg-gray-300 dark:bg-zinc-700 op-50" />
+        <div class="c-file-upload__divider" aria-hidden="true">
+          <div class="c-file-upload__line" />
+          <span class="c-file-upload__or">
+            {{ orLabel }}
+          </span>
+          <div class="c-file-upload__line" />
         </div>
 
-        <c-button class="pointer-events-auto">
-          Browse files
-        </c-button>
+        <span class="c-file-upload__cta">
+          {{ browseLabel }}
+        </span>
       </slot>
     </div>
   </div>
 </template>
+
+<style scoped>
+.c-file-upload {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  border-radius: 12px;
+  border: 2px dashed v-bind('palette.border');
+  color: v-bind('palette.text');
+  background-color: v-bind('palette.surface');
+  cursor: pointer;
+  transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
+}
+
+.c-file-upload:hover {
+  border-color: v-bind('palette.accent');
+}
+
+.c-file-upload:focus-visible {
+  outline: 2px solid v-bind('palette.accent');
+  outline-offset: 2px;
+  border-color: v-bind('palette.accent');
+}
+
+.c-file-upload.is-over {
+  border-color: v-bind('palette.accent');
+  background-color: v-bind('palette.background');
+  transform: scale(1.006);
+}
+
+.c-file-upload__inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  pointer-events: none;
+}
+
+.c-file-upload__title {
+  text-align: center;
+  font-weight: 500;
+  color: v-bind('palette.text');
+}
+
+.c-file-upload__divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin: 1rem 0;
+}
+
+.c-file-upload__line {
+  flex: 1;
+  max-width: 100px;
+  height: 1px;
+  background-color: v-bind('palette.border');
+}
+
+.c-file-upload__or {
+  margin: 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: v-bind('palette.textMuted');
+}
+
+.c-file-upload__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 6px;
+  font-weight: 600;
+  color: v-bind('ctaTextColor');
+  background-color: v-bind('palette.button');
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .c-file-upload {
+    transition: none;
+  }
+  .c-file-upload.is-over {
+    transform: none;
+  }
+}
+</style>

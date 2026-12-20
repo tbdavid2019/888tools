@@ -34,11 +34,11 @@ Local Browser Memory (0ms latency, zero server transfer, 100% private)
 
 ## Built-in WebMCP Tools Catalog
 
-888tools currently registers **39+ WebMCP tools** in `src/services/webmcp/tools/`:
+888tools currently registers **40 WebMCP tools** in `src/services/webmcp/tools/`:
 
 | WebMCP Tool Name | Description | Key Input Parameters |
 | :--- | :--- | :--- |
-| `list_888_tools` | Discover all 115+ online tools, routes, and descriptions | None |
+| `list_888_tools` | Discover all 127+ online tools, routes, and descriptions | None |
 | `convert_chinese_text` | Convert between Traditional and Simplified Chinese with OpenCC phrases | `text`, `mode` (`s2t`, `t2s`, `twp`) |
 | `generate_uuid` | RFC 4122 compliant UUID v4/v1 generator | `version`, `quantity`, `uppercase`, `hyphens` |
 | `generate_ulid` | Universally Unique Lexicographically Sortable Identifier | `quantity`, `seedTime` |
@@ -53,6 +53,7 @@ Local Browser Memory (0ms latency, zero server transfer, 100% private)
 | `url_encode_decode` | Encode or decode URI components and query strings | `text`, `mode` |
 | `generate_bip39_mnemonic` | Cryptographic BIP39 12–24 word passphrases and entropy | `wordCount`, `language` |
 | `analyze_password_strength` | Calculate password entropy bits, crack time, and strength score | `password` |
+| `generate_password` | Generate cryptographically strong random passwords | `length`, `uppercase`, `lowercase`, `numbers`, `symbols` |
 | `generate_lorem_ipsum` | Generate dummy placeholder paragraphs, sentences, and words | `type`, `count`, `asHtml` |
 | `generate_rsa_keypair` | Generate RSA public/private key pairs in PEM format (512–4096 bits) | `modulusLength` |
 | `convert_to_excel_csv` | Convert CSV or JSON into UTF-8 BOM CSV for Windows Excel compatibility | `data`, `format` |
@@ -84,15 +85,15 @@ Local Browser Memory (0ms latency, zero server transfer, 100% private)
 When executing in an AI Agent runtime that supports WebMCP:
 
 ```javascript
-// Check if WebMCP is active
-if (window.document?.modelContext?.tools) {
+// Check if 888tools WebMCP helper is registered
+if (window.executeWebMcpTool && Array.isArray(window.__888TOOLS_WEBMCP_TOOLS__)) {
   // Execute UUID tool
-  const result = await window.document.modelContext.executeTool('generate_uuid', {
+  const result = await window.executeWebMcpTool('generate_uuid', {
     quantity: 3,
     uppercase: true,
-    hyphens: true
+    hyphens: true,
   });
-  console.log(result.data); // ['F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6', ...]
+  console.log(result.content[0].text);
 }
 ```
 

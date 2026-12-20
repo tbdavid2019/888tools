@@ -18,32 +18,18 @@ const localeLabels: Record<string, string> = {
   fr: 'Français',
   no: 'Norwegian',
   pt: 'Português',
-  ru: 'Русский',
   uk: 'Українська',
   vi: 'Tiếng Việt',
 };
 
-const nextLocaleMap: Record<string, string> = {
-  'zh-TW': 'en',
-  en: 'zh-TW',
-};
-
 const currentLocaleName = computed(() => localeLabels[locale.value] ?? locale.value);
-const nextLocale = computed(() => nextLocaleMap[locale.value] ?? 'zh-TW');
 
 const localeTooltip = computed(() => {
-  if (locale.value === 'zh-TW') {
-    return '語言：繁體中文（點擊切換為 English，右鍵可選其他語言）';
+  if (locale.value.startsWith('zh')) {
+    return `語言：${currentLocaleName.value}（點擊選擇語言）`;
   }
-  if (locale.value === 'en') {
-    return 'Language: English (Click to switch to 繁體中文, right-click for all)';
-  }
-  return `語言：${currentLocaleName.value}（點擊切換為 繁體中文，右鍵可選其他語言）`;
+  return `Language: ${currentLocaleName.value} (Click to choose)`;
 });
-
-function cycleLocale() {
-  locale.value = nextLocale.value;
-}
 
 const dropdownOptions = computed(() =>
   availableLocales.map(l => ({
@@ -66,7 +52,7 @@ function handleSelectLocale(key: string) {
   </c-tooltip>
 
   <NDropdown
-    trigger="contextmenu"
+    trigger="click"
     :options="dropdownOptions"
     @select="handleSelectLocale"
   >
@@ -75,7 +61,6 @@ function handleSelectLocale(key: string) {
         circle
         variant="text"
         :aria-label="localeTooltip"
-        @click="cycleLocale"
       >
         <NIcon size="22" :component="IconLanguage" />
       </c-button>

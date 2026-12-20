@@ -7,6 +7,7 @@ import {
   downloadBlob,
   drawImageCover,
   get2dContext,
+  isSupportedImageFile,
   loadImageFromBlob,
 } from '@/services/image/canvas';
 
@@ -25,12 +26,14 @@ const COVER_PRESETS: CoverPreset[] = [
 const { t } = useI18n();
 const message = useMessage();
 
+const COVER_FONT_STACK = '\'Gen Jyuu Gothic\', \'Noto Sans TC\', \'PingFang TC\', \'Microsoft JhengHei\', sans-serif';
 const sizeKey = ref('3:4');
-const titleText = ref('在這裡輸入標題');
-const subtitleText = ref('副標題文字');
+const titleText = ref(t('tools.social-cover-maker.defaultTitle', 'Title goes here'));
+const subtitleText = ref(t('tools.social-cover-maker.defaultSubtitle', 'Subtitle text'));
 const textColor = ref('#ffffff');
-const bgColor = ref('#2f6fe4');
+const bgColor = ref('#17324D');
 const dimPercent = ref(35);
+let isUnmounted = false;
 
 const bgImageFile = ref<File | null>(null);
 const loadedBg = ref<Awaited<ReturnType<typeof loadImageFromBlob>> | null>(null);
@@ -114,7 +117,7 @@ function renderCover(canvas: HTMLCanvasElement): void {
     width / 2,
     height * 0.42,
     width - 160,
-    `700 ${titleFontSize}px "Noto Sans TC", sans-serif`,
+    `700 ${titleFontSize}px ${COVER_FONT_STACK}`,
     titleLineHeight,
   );
 
@@ -125,7 +128,7 @@ function renderCover(canvas: HTMLCanvasElement): void {
       width / 2,
       endY + Math.round(titleFontSize * 0.45),
       width - 180,
-      `400 ${subFontSize}px "Noto Sans TC", sans-serif`,
+      `400 ${subFontSize}px ${COVER_FONT_STACK}`,
       subLineHeight,
     );
   }
@@ -139,19 +142,28 @@ function redrawPreview(): void {
 }
 
 async function handleFileUpload(file: File): Promise<void> {
+  if (!isSupportedImageFile(file)) {
+    message.warning(t('tools.social-cover-maker.loadError', 'Unsupported image file'));
+    return;
+  }
   if (loadedBg.value) {
     loadedBg.value.revoke();
     loadedBg.value = null;
   }
   try {
-    loadedBg.value = await loadImageFromBlob(file);
+    const loaded = await loadImageFromBlob(file);
+    if (isUnmounted) {
+      loaded.revoke();
+      return;
+    }
+    loadedBg.value = loaded;
     bgImageFile.value = file;
     redrawPreview();
   }
   catch (err) {
     message.error(err instanceof Error
       ? err.message
-      : 'Failed to load background image');
+      : t('tools.social-cover-maker.loadError', 'Failed to load background image'));
   }
 }
 
@@ -165,11 +177,16 @@ function clearBackgroundImage(): void {
 }
 
 async function downloadCover(): Promise<void> {
-  const { width, height } = activePreset.value;
-  const out = createCanvas(width, height);
-  renderCover(out);
-  const blob = await canvasToBlob(out, 'image/png');
-  downloadBlob(blob, `cover-${width}x${height}.png`);
+  try {
+    const { width, height } = activePreset.value;
+    const out = createCanvas(width, height);
+    renderCover(out);
+    const blob = await canvasToBlob(out, 'image/png');
+    downloadBlob(blob, `cover-${width}x${height}.png`);
+  }
+  catch (err) {
+    message.error(err instanceof Error ? err.message : t('tools.social-cover-maker.loadError', 'Export failed'));
+  }
 }
 
 watch([
@@ -188,6 +205,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  isUnmounted = true;
   if (loadedBg.value) {
     loadedBg.value.revoke();
   }
@@ -196,16 +214,16 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-col gap-4">
+    <c-file-upload
+      accept="image/*,.png,.jpg,.jpeg,.webp"
+      :title="t('tools.social-cover-maker.dropTitle')"
+      @file-upload="handleFileUpload"
+    />
+
     <n-grid x-gap="16" y-gap="16" cols="1 m:12" responsive="screen">
       <n-gi span="1 m:6">
         <c-card :title="t('tools.social-cover-maker.settings')">
           <div class="flex flex-col gap-4">
-            <c-file-upload
-              accept="image/*,.png,.jpg,.jpeg,.webp"
-              :title="t('tools.social-cover-maker.dropTitle')"
-              @file-upload="handleFileUpload"
-            />
-
             <div>
               <div class="mb-1 text-sm font-medium">
                 {{ t('tools.social-cover-maker.sizeLabel') }}
@@ -251,18 +269,18 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="flex flex-wrap gap-2">
-              <c-button type="primary" class="flex-1" @click="downloadCover">
+              <n-button type="primary" class="flex-1" @click="downloadCover">
                 <template #icon>
                   <n-icon :component="Download" />
                 </template>
                 {{ t('tools.social-cover-maker.download') }}
-              </c-button>
-              <c-button v-if="bgImageFile" type="error" secondary @click="clearBackgroundImage">
+              </n-button>
+              <n-button v-if="bgImageFile" type="error" secondary @click="clearBackgroundImage">
                 <template #icon>
                   <n-icon :component="Trash" />
                 </template>
                 {{ t('tools.social-cover-maker.clearBg') }}
-              </c-button>
+              </n-button>
             </div>
           </div>
         </c-card>
@@ -270,10 +288,11 @@ onBeforeUnmount(() => {
 
       <n-gi span="1 m:6">
         <c-card :title="`${t('tools.social-cover-maker.preview')} (${activePreset.width}×${activePreset.height})`">
-          <div class="min-h-420px flex items-center justify-center rounded-lg bg-gray-100/70 p-4 dark:bg-zinc-900/50">
+          <div class="min-h-420px flex items-center justify-center rounded-lg bg-background p-4">
             <canvas
               ref="previewCanvasRef"
-              class="max-h-520px max-w-full border border-gray-300 rounded shadow-sm dark:border-zinc-700"
+              class="max-h-520px max-w-full rounded shadow-sm"
+              :aria-label="t('tools.social-cover-maker.preview')"
             />
           </div>
         </c-card>

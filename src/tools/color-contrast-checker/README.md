@@ -98,5 +98,5 @@ npx vitest run src/tools/color-contrast-checker/color-contrast-checker.models.te
 npx vue-tsc --noEmit -p tsconfig.json
 
 # 執行 Impeccable 靜態設計檢測
-/Users/david/.gemini/config/skills/impeccable/scripts/impeccable detect --json src/tools/color-contrast-checker/color-contrast-checker.vue
+impeccable detect --json src/tools/color-contrast-checker/color-contrast-checker.vue
 ```

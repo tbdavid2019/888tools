@@ -88,8 +88,12 @@ export default defineConfig({
       registerType: 'prompt',
       strategies: 'generateSW',
       workbox: {
-        maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
-        globIgnores: ['**/ort-wasm-simd-threaded.jsep-*.wasm', '**/ort-wasm-simd-threaded.asyncify-*.wasm'],
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        globIgnores: [
+          '**/ort-wasm-simd-threaded.jsep-*.wasm',
+          '**/ort-wasm-simd-threaded.asyncify-*.wasm',
+          '**/sherpa-onnx-wasm-*.wasm',
+        ],
         cleanupOutdatedCaches: true,
         skipWaiting: false,
         clientsClaim: false,
@@ -102,8 +106,8 @@ export default defineConfig({
         lang: 'zh-TW',
         start_url: `${baseUrl}?utm_source=pwa&utm_medium=pwa`,
         orientation: 'any',
-        theme_color: '#18a058',
-        background_color: '#f1f5f9',
+        theme_color: '#FFB010',
+        background_color: '#FFF0CC',
         icons: [
           {
             src: `${baseUrl}favicon-16x16.png`,

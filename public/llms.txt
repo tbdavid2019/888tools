@@ -59,7 +59,6 @@
 - [Image Annotator & Mosaic](https://tool.david888.com/image-annotator): Redact sensitive areas with pixelate mosaic or draw pen strokes and rectangles locally in Canvas.
 - [Image Collage, Stitch & Grid Splitter](https://tool.david888.com/image-collage): Combine photos into grid collages, stitch long vertical/horizontal images, or split an image into a 3×3 social grid.
 - [Image Compressor](https://tool.david888.com/image-compression): Batch compress, resize, and convert images (WebP, JPEG, PNG, AVIF) locally with visual comparison and ZIP export.
-- [Image Converter](https://tool.david888.com/image-converter): Convert images (PNG, JPG, WebP) and support HEIC format.
 - [Integer base converter](https://tool.david888.com/base-converter): Convert a number between different bases (decimal, hexadecimal, binary, octal, base64, ...)
 - [IPv4 address converter](https://tool.david888.com/ipv4-address-converter): Convert an IP address into decimal, binary, hexadecimal, or even an IPv6 representation of it.
 - [IPv4 range expander](https://tool.david888.com/ipv4-range-expander): Given a start and an end IPv4 address, this tool calculates a valid IPv4 subnet along with its CIDR notation.

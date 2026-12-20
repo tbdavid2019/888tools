@@ -36,7 +36,7 @@ function handleClick(event: MouseEvent) {
 }
 
 const theme = useTheme();
-const variantTheme = computed(() => theme.value[variant.value][type.value]);
+const variantTheme = computed(() => theme.value[variant.value][type.value] ?? theme.value[variant.value].default);
 const tag = computed(() => {
   if (href.value) {
     return 'a';
@@ -54,10 +54,13 @@ const size = computed(() => theme.value.size[sizeName.value]);
 <template>
   <component
     :is="tag"
-    :href="href ?? to"
+    :type="tag === 'button' ? 'button' : undefined"
+    :disabled="tag === 'button' ? disabled : undefined"
+    :aria-disabled="disabled ? 'true' : undefined"
+    :href="tag === 'a' ? href : undefined"
+    :to="tag === 'router-link' ? to : undefined"
     class="c-button"
     :class="{ disabled, round, circle }"
-    :to="to"
     @click="handleClick"
   >
     <slot />

@@ -1,3 +1,8 @@
+components:
+  fileUpload:
+    title: 'Drag and drop files here, or click to select files'
+    or: 'or'
+    browse: 'Browse files'
 pwaUpdate:
   title: 'Update available'
   description: 'A new version is ready. Save your work, then reload to use it.'
@@ -60,6 +65,7 @@ about:
   notFound: '404 Not Found'
   sorry: 'Sorry, this page does not seem to exist'
   maybe: 'Maybe the cache is doing tricky things, try force-refreshing?'
+  clearCacheAndReload: 'Clear cache & reload'
   backHome: 'Back home'
 favoriteButton:
   remove: 'Remove from favorites'

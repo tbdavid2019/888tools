@@ -36,8 +36,8 @@ describe('pwaUpdatePrompt', () => {
     return { wrapper, options };
   }
 
-  it('keeps a pending update available when page data has been edited', async () => {
-    const { wrapper, options } = mountPrompt();
+  it('keeps a pending update available when page data has been edited on a tool route', async () => {
+    const { wrapper, options } = mountPrompt(false, false);
     const input = document.createElement('input');
     document.body.append(input);
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -55,6 +55,21 @@ describe('pwaUpdatePrompt', () => {
     options.onNeedRefresh();
     await wrapper.vm.$nextTick();
     await wrapper.find('.pwa-update-prompt').findAll('button')[1].trigger('click');
+    expect(updateSW).toHaveBeenCalledOnce();
+    expect(updateSW).toHaveBeenCalledWith(true);
+    input.remove();
+    wrapper.unmount();
+  });
+
+  it('does not lock homepage auto-update when typing in global search inputs', async () => {
+    const { wrapper, options } = mountPrompt(true, false);
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.blur();
+
+    options.onNeedRefresh();
+    await flushPromises();
     expect(updateSW).toHaveBeenCalledOnce();
     expect(updateSW).toHaveBeenCalledWith(true);
     input.remove();

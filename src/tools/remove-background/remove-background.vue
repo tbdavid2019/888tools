@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import type { Config } from '@imgly/background-removal';
-import { removeBackground } from '@imgly/background-removal';
-import { Download, Eye, EyeOff, FileZip, Trash } from '@vicons/tabler';
+import { Download, Eye, EyeOff, FileZip, Refresh, Trash } from '@vicons/tabler';
+import { watchDebounced } from '@vueuse/core';
 import { useMessage } from 'naive-ui';
-import { removeBackgroundWithModnet } from '@/services/image/ai';
+import { removeBackgroundWithImgly, removeBackgroundWithModnet } from '@/services/image/ai';
 import {
   canvasToBlob,
   createCanvas,
@@ -14,6 +13,9 @@ import {
   isSupportedImageFile,
   loadImageFromBlob,
 } from '@/services/image/canvas';
+import { useStyleStore } from '@/stores/style.store';
+import { kanagawaDarkPalette, kanagawaLightPalette } from '@/theme/palette';
+import { generateRandomId } from '@/utils/random';
 
 interface BgImageItem {
   id: string;
@@ -30,6 +32,10 @@ interface BgImageItem {
 
 const { t } = useI18n();
 const message = useMessage();
+const styleStore = useStyleStore();
+const palette = computed(() => (styleStore.isDarkTheme ? kanagawaDarkPalette : kanagawaLightPalette));
+const overlayBg = computed(() => (styleStore.isDarkTheme ? 'rgba(16, 27, 39, 0.84)' : 'rgba(255, 249, 232, 0.88)'));
+const checkerColor = computed(() => (styleStore.isDarkTheme ? 'rgba(255, 255, 255, 0.12)' : 'rgba(23, 50, 77, 0.12)'));
 
 const engine = ref<'isnet' | 'modnet'>('isnet');
 const bgMode = ref<'transparent' | 'solid'>('transparent');
@@ -37,6 +43,8 @@ const bgColor = ref('#ffffff');
 const showOriginal = ref(false);
 const isZipping = ref(false);
 const items = ref<BgImageItem[]>([]);
+let refreshGeneration = 0;
+let isUnmounted = false;
 
 const engineOptions = computed(() => [
   {
@@ -50,21 +58,8 @@ const engineOptions = computed(() => [
 ]);
 
 const doneItems = computed(() =>
-  items.value.filter(item => item.status === 'done' && item.outputBlob !== null),
+  items.value.filter((item): item is BgImageItem & { outputBlob: Blob } => item.status === 'done' && item.outputBlob !== null),
 );
-
-const imglyConfig: Config = {
-  device: 'gpu',
-  model: 'isnet',
-  output: {
-    format: 'image/png',
-    quality: 1,
-  },
-};
-
-function generateId(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
 
 async function applyBackground(cutoutBlob: Blob): Promise<Blob> {
   if (bgMode.value === 'transparent') {
@@ -76,7 +71,7 @@ async function applyBackground(cutoutBlob: Blob): Promise<Blob> {
     const ctx = get2dContext(canvas);
     ctx.fillStyle = bgColor.value;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(loaded.img, 0, 0);
+    ctx.drawImage(loaded.img, 0, 0, canvas.width, canvas.height);
     return await canvasToBlob(canvas, 'image/png');
   }
   finally {
@@ -85,55 +80,70 @@ async function applyBackground(cutoutBlob: Blob): Promise<Blob> {
 }
 
 async function refreshOutputs(): Promise<void> {
-  for (const item of items.value) {
-    if (!item.cutoutBlob) {
+  const generation = ++refreshGeneration;
+  for (const item of [...items.value]) {
+    if (isUnmounted || generation !== refreshGeneration || !item.cutoutBlob) {
       continue;
     }
-    const finalBlob = await applyBackground(item.cutoutBlob);
-    if (item.outputUrl) {
-      URL.revokeObjectURL(item.outputUrl);
+    try {
+      const finalBlob = await applyBackground(item.cutoutBlob);
+      if (isUnmounted || generation !== refreshGeneration || !items.value.some(i => i.id === item.id)) {
+        return;
+      }
+      if (item.outputUrl) {
+        URL.revokeObjectURL(item.outputUrl);
+      }
+      item.outputBlob = finalBlob;
+      item.outputUrl = URL.createObjectURL(finalBlob);
     }
-    item.outputBlob = finalBlob;
-    item.outputUrl = URL.createObjectURL(finalBlob);
+    catch (err) {
+      if (!isUnmounted) {
+        message.error(err instanceof Error ? err.message : t('tools.remove-background.failed'));
+      }
+    }
   }
 }
 
 async function processItem(item: BgImageItem): Promise<void> {
-  if (item.status === 'processing') {
+  if (item.status === 'processing' || isUnmounted || !items.value.some(i => i.id === item.id)) {
     return;
   }
   item.status = 'processing';
   item.progress = 0;
   item.statusText = '';
 
+  const onProgress = (update: { stage: string; percent?: number }) => {
+    if (isUnmounted || !items.value.some(i => i.id === item.id)) {
+      return;
+    }
+    if (update.percent !== undefined) {
+      item.progress = update.percent;
+    }
+    item.statusText = update.stage === 'downloading'
+      ? t('tools.remove-background.downloadingModel')
+      : update.stage === 'inferring'
+        ? t('tools.remove-background.inferring')
+        : '';
+  };
+
   try {
     let cutoutBlob: Blob;
     if (engine.value === 'modnet') {
-      const canvas = await removeBackgroundWithModnet(item.file, (update) => {
-        if (update.percent !== undefined) {
-          item.progress = update.percent;
-        }
-        item.statusText = update.stage === 'downloading'
-          ? t('tools.remove-background.downloadingModel')
-          : update.stage === 'inferring'
-            ? t('tools.remove-background.inferring')
-            : '';
-      });
+      const canvas = await removeBackgroundWithModnet(item.file, onProgress);
       cutoutBlob = await canvasToBlob(canvas, 'image/png');
     }
     else {
-      cutoutBlob = await removeBackground(item.file, {
-        ...imglyConfig,
-        progress: (_key: string, current: number, total: number) => {
-          if (total > 0) {
-            item.progress = Math.round((current / total) * 100);
-          }
-        },
-      });
+      cutoutBlob = await removeBackgroundWithImgly(item.file, onProgress);
     }
 
+    if (isUnmounted || !items.value.some(i => i.id === item.id)) {
+      return;
+    }
     item.cutoutBlob = cutoutBlob;
     const finalBlob = await applyBackground(cutoutBlob);
+    if (isUnmounted || !items.value.some(i => i.id === item.id)) {
+      return;
+    }
     if (item.outputUrl) {
       URL.revokeObjectURL(item.outputUrl);
     }
@@ -144,12 +154,14 @@ async function processItem(item: BgImageItem): Promise<void> {
     item.statusText = '';
   }
   catch (err) {
-    console.error('Processing failed:', err);
+    if (isUnmounted || !items.value.some(i => i.id === item.id)) {
+      return;
+    }
     item.status = 'error';
     item.statusText = '';
     message.error(`${item.name}: ${err instanceof Error
       ? err.message
-      : 'Failed'}`);
+      : t('tools.remove-background.failed')}`);
   }
 }
 
@@ -159,9 +171,10 @@ async function handleFilesUpload(files: File[]): Promise<void> {
     return;
   }
 
+  const created: BgImageItem[] = [];
   for (const file of imageFiles) {
     const item: BgImageItem = {
-      id: generateId(),
+      id: generateRandomId(),
       name: file.name,
       file,
       originalUrl: URL.createObjectURL(file),
@@ -173,7 +186,15 @@ async function handleFilesUpload(files: File[]): Promise<void> {
       statusText: '',
     };
     items.value.push(item);
-    processItem(item);
+    created.push(item);
+  }
+
+  // Process sequentially so multiple large images do not exhaust WASM/GPU memory.
+  for (const item of created) {
+    if (isUnmounted || !items.value.some(i => i.id === item.id)) {
+      break;
+    }
+    await processItem(item);
   }
 }
 
@@ -191,10 +212,13 @@ async function downloadAllZip(): Promise<void> {
   isZipping.value = true;
   try {
     const entries = doneItems.value.map(item => ({
-      blob: item.outputBlob!,
+      blob: item.outputBlob,
       name: `${getBaseName(item.name)}_nobg.png`,
     }));
     await downloadZip(entries, 'removed-background.zip');
+  }
+  catch (err) {
+    message.error(err instanceof Error ? err.message : t('tools.remove-background.failed'));
   }
   finally {
     isZipping.value = false;
@@ -214,6 +238,7 @@ function removeItem(id: string): void {
 }
 
 function clearAll(): void {
+  refreshGeneration++;
   for (const item of items.value) {
     URL.revokeObjectURL(item.originalUrl);
     if (item.outputUrl) {
@@ -223,13 +248,33 @@ function clearAll(): void {
   items.value = [];
 }
 
-watch([bgMode, bgColor], () => {
-  if (items.value.some(item => item.cutoutBlob !== null)) {
-    refreshOutputs();
+watchDebounced(
+  [bgMode, bgColor],
+  () => {
+    if (items.value.some(item => item.cutoutBlob !== null)) {
+      void refreshOutputs();
+    }
+  },
+  { debounce: 120 },
+);
+
+watch(engine, async () => {
+  if (items.value.length === 0) {
+    return;
+  }
+  for (const item of [...items.value]) {
+    if (isUnmounted) {
+      break;
+    }
+    if (item.status !== 'processing') {
+      item.cutoutBlob = null;
+      await processItem(item);
+    }
   }
 });
 
 onBeforeUnmount(() => {
+  isUnmounted = true;
   clearAll();
 });
 </script>
@@ -238,11 +283,15 @@ onBeforeUnmount(() => {
   <div class="flex flex-col gap-4">
     <c-card>
       <div class="flex flex-wrap items-end gap-4">
-        <div class="min-w-240px flex-1">
-          <div class="mb-1 text-sm font-medium">
+        <div class="min-w-220px flex-1">
+          <label for="remove-bg-engine" class="mb-1 block text-sm font-medium">
             {{ t('tools.remove-background.modelLabel') }}
-          </div>
-          <n-select v-model:value="engine" :options="engineOptions" />
+          </label>
+          <n-select
+            v-model:value="engine"
+            :input-props="{ id: 'remove-bg-engine' }"
+            :options="engineOptions"
+          />
         </div>
         <div class="min-w-180px">
           <div class="mb-1 text-sm font-medium">
@@ -274,13 +323,13 @@ onBeforeUnmount(() => {
     />
 
     <div v-if="items.length > 0" class="flex flex-wrap justify-end gap-2">
-      <c-button @click="showOriginal = !showOriginal">
+      <n-button @click="showOriginal = !showOriginal">
         <template #icon>
           <n-icon :component="showOriginal ? EyeOff : Eye" />
         </template>
         {{ showOriginal ? t('tools.remove-background.showResult') : t('tools.remove-background.showOriginal') }}
-      </c-button>
-      <c-button
+      </n-button>
+      <n-button
         v-if="doneItems.length > 1"
         type="primary"
         :loading="isZipping"
@@ -290,13 +339,13 @@ onBeforeUnmount(() => {
           <n-icon :component="FileZip" />
         </template>
         {{ t('tools.remove-background.downloadZip', { count: doneItems.length }) }}
-      </c-button>
-      <c-button type="error" secondary @click="clearAll">
+      </n-button>
+      <n-button type="error" secondary @click="clearAll">
         <template #icon>
           <n-icon :component="Trash" />
         </template>
         {{ t('tools.remove-background.clearAll') }}
-      </c-button>
+      </n-button>
     </div>
 
     <div v-if="items.length > 0" class="image-grid">
@@ -308,12 +357,18 @@ onBeforeUnmount(() => {
             :class="{ 'opacity-50': item.status === 'processing' }"
             :alt="item.name"
           >
-          <div v-if="item.status === 'processing'" class="loading-overlay">
+          <div v-if="item.status === 'processing'" class="loading-overlay" aria-live="polite">
             <n-spin size="medium" />
             <span class="mt-2 text-xs">{{ item.statusText || `${item.progress}%` }}</span>
           </div>
-          <div v-if="item.status === 'error'" class="error-overlay">
-            {{ t('tools.remove-background.failed') }}
+          <div v-if="item.status === 'error'" class="error-overlay" role="alert">
+            <span>{{ t('tools.remove-background.failed') }}</span>
+            <n-button size="small" secondary class="mt-2" @click="processItem(item)">
+              <template #icon>
+                <n-icon :component="Refresh" />
+              </template>
+              {{ t('tools.remove-background.retry', 'Retry') }}
+            </n-button>
           </div>
         </div>
 
@@ -321,9 +376,9 @@ onBeforeUnmount(() => {
           <div class="mb-1.5 truncate text-xs font-medium" :title="item.name">
             {{ item.name }}
           </div>
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <n-button
-              size="tiny"
+              size="small"
               secondary
               type="primary"
               :disabled="item.status !== 'done'"
@@ -334,7 +389,14 @@ onBeforeUnmount(() => {
               </template>
               {{ t('tools.remove-background.download') }}
             </n-button>
-            <n-button size="tiny" quaternary circle type="error" @click="removeItem(item.id)">
+            <n-button
+              size="small"
+              quaternary
+              circle
+              type="error"
+              :aria-label="`${t('tools.remove-background.clearAll')}: ${item.name}`"
+              @click="removeItem(item.id)"
+            >
               <template #icon>
                 <n-icon :component="Trash" />
               </template>
@@ -358,17 +420,17 @@ onBeforeUnmount(() => {
   aspect-ratio: 1;
   border-radius: 6px;
   overflow: hidden;
-  background-color: #f4f4f5;
+  background-color: v-bind('palette.background');
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .bg-checker {
-  background-image: linear-gradient(45deg, #ccc 25%, transparent 25%),
-    linear-gradient(-45deg, #ccc 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #ccc 75%),
-    linear-gradient(-45deg, transparent 75%, #ccc 75%);
+  background-image: linear-gradient(45deg, v-bind('checkerColor') 25%, transparent 25%),
+    linear-gradient(-45deg, v-bind('checkerColor') 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, v-bind('checkerColor') 75%),
+    linear-gradient(-45deg, transparent 75%, v-bind('checkerColor') 75%);
   background-size: 20px 20px;
   background-position: 0 0, 0 10px, 10px -10px, -10px 0;
 }
@@ -382,9 +444,12 @@ onBeforeUnmount(() => {
 .loading-overlay,
 .error-overlay {
   position: absolute;
-  inset: 0;
-  background: rgba(255, 255, 255, 0.78);
-  color: #111827;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: v-bind('overlayBg');
+  color: v-bind('palette.text');
   display: flex;
   flex-direction: column;
   align-items: center;

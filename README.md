@@ -55,12 +55,12 @@ Modern software engineering and IT operations frequently require quick utilities
 
 - 🛡️ **Zero Server-Side Ingestion**: Text processing, file conversions, cryptographic hashing, and document masking execute exclusively inside your browser's WebAssembly and JavaScript sandbox. Your data never touches a server.
 - 🎨 **2md Design Language & WCAG AAA Contrast**: Built according to strict visual hierarchy rules with warm cream surfaces (`#FFF9E8`) and deep navy ink (`#17324D`), delivering an uncompromising **14.45:1 contrast ratio**. Zero harsh white glares, zero illegible gray-on-gray text.
-- 🤖 **Native W3C WebMCP Standard for AI Agents**: Built-in support for the W3C Web Model Context Protocol standard (`document.modelContext`). AI Agents (such as Chrome 146+ agents and Cloudflare BrowserRun) can call 39+ utility functions with structured JSON parameters—no DOM scraping or visual OCR needed.
-- ⚡ **Automated SSG Prerendering & TV Compatibility**: Automated Playwright Chromium pipeline prerenders full DOM snapshots for all 115+ tool routes with rich JSON-LD Schema.org metadata, paired with ES2020 polyfills and pseudo-fullscreen modes for older browsers and Smart TV screens.
+- 🤖 **Native W3C WebMCP Standard for AI Agents**: Built-in support for the W3C Web Model Context Protocol standard (`document.modelContext`). AI Agents (such as Chrome 146+ agents and Cloudflare BrowserRun) can call 40 utility functions with structured JSON parameters—no DOM scraping or visual OCR needed.
+- ⚡ **Automated SSG Prerendering & TV Compatibility**: Automated Node HTML prerendering pipeline emits static route HTML for all 127+ tool routes with rich JSON-LD Schema.org metadata, paired with ES2020 polyfills and pseudo-fullscreen modes for older browsers and Smart TV screens.
 
 ---
 
-## Featured Tools by Category (115+ Utilities)
+## Featured Tools by Category (127+ Utilities)
 
 ### 🎨 Design & Colors
 - **[WCAG Color Contrast Checker (`/color-contrast-checker`)](./src/tools/color-contrast-checker/README.md)**: Real-time contrast ratio (1.00:1–21.00:1) and 4-decimal relative luminance calculator conforming to WCAG 2.1 SC 1.4.3 / 1.4.6 / 1.4.11. Features AA/AAA ratings, UI component checks, HSL/RGB sliders, smart auto-fix suggestions, and editable live typography mockups.
@@ -80,7 +80,7 @@ Modern software engineering and IT operations frequently require quick utilities
 ### 🖼️ Multimedia, OCR & Speech
 - **Client-Side OCR Scanner (`/ocr-scanner`)**: Offline optical character recognition powered by Tesseract.js (Traditional Chinese `chi_tra` and English models).
 - **AI Background Removal (`/remove-background`)**: Machine-learning driven background cutout running purely on WebAssembly.
-- **Media Transcoding**: Client-side Image Compression (`/image-compression`), HEIC Converter (`/image-converter`), Video Transcoder (`/video-converter`), and SVG Editor (`/svg-tools`).
+- **Media Transcoding**: Client-side Image Compression & Conversion (`/image-compression`, redirects legacy `/image-converter`), Video Transcoder (`/video-converter`), and SVG Editor (`/svg-tools`).
 - **Speech & Subtitles**: In-Browser Meeting Captions (`/meeting-captions`) and AI Lyric Player (`/lyric-player`) powered by client-side Whisper models.
 
 ### 🔄 Converters & Structured Data
@@ -94,8 +94,8 @@ Modern software engineering and IT operations frequently require quick utilities
 
 | Document | Description |
 | :--- | :--- |
-| 📖 **[W3C WebMCP Standard](./docs/webmcp.md)** | Specification, parameters, and client integration guide for 39+ in-browser AI tools |
-| 🏗️ **[Architecture & Design System](./docs/architecture.md)** | Playwright SSG prerender pipeline, SEO discovery, 2md WCAG AAA theme, and TV compatibility |
+| 📖 **[W3C WebMCP Standard](./docs/webmcp.md)** | Specification, parameters, and client integration guide for 40 in-browser AI tools |
+| 🏗️ **[Architecture & Design System](./docs/architecture.md)** | Node SSG prerender pipeline, SEO discovery, 2md WCAG AAA theme, and TV compatibility |
 | 💬 **[P2P Chat Architecture](./docs/p2p-chat-architecture.md)** | WebRTC mesh topology, Cloudflare Durable Object signaling, and AES-GCM-256 protocols |
 | 🎨 **[Color Contrast Checker Guide](./src/tools/color-contrast-checker/README.md)** | Relative luminance math, WCAG 2.1 threshold boundaries, and accessible auto-fix algorithms |
 | 📝 **[Project Changelog](./CHANGELOG.md)** | Comprehensive historical release log and defect fixes across all versions |
@@ -105,7 +105,7 @@ Modern software engineering and IT operations frequently require quick utilities
 ## Quick Start & Local Development
 
 ### Prerequisites
-- **Node.js**: `>= 20.0.0` (Recommended: `20.12.0` via `.nvmrc`)
+- **Node.js**: `>= 22.0.0` (Recommended: `26.13.1` via `.nvmrc`)
 - **Package Manager**: `pnpm >= 9.0.0`
 
 ### 1. Clone & Install Dependencies
@@ -121,9 +121,9 @@ pnpm dev
 ```
 Open [http://localhost:5173](http://localhost:5173) in your browser. Hot Module Replacement (HMR) is enabled.
 
-### 3. Production Build with Playwright SSG Prerendering
+### 3. Production Build with Node SSG Prerendering
 ```bash
-# Runs discovery generation, vue-tsc check, Vite bundling, and Playwright Chromium prerendering
+# Runs discovery generation, vue-tsc check, Vite bundling, and pure Node HTML prerendering
 pnpm build
 
 # Preview production build locally
@@ -147,7 +147,7 @@ Create a new tool boilerplate in seconds:
 ```bash
 pnpm run script:create:tool my-new-tool
 ```
-This automatically scaffolds the Vue component, index file, and test suite in `src/tools/my-new-tool/` and registers the module in `src/tools/index.ts`.
+This automatically scaffolds the Vue component, index file, and test suite in `src/tools/my-new-tool/` and inserts its import line in `src/tools/index.ts` (add it to `toolsByCategory` to expose the route).
 
 ---
 

@@ -12,6 +12,7 @@ import {
   isSupportedImageFile,
   loadImageFromBlob,
 } from '@/services/image/canvas';
+import { generateRandomId } from '@/utils/random';
 
 interface CollageFileItem {
   id: string;
@@ -60,7 +61,10 @@ const splitRows = ref(3);
 const splitCols = ref(3);
 const splitSquareCrop = ref(true);
 const splitCells = ref<SplitCell[]>([]);
+const isSplitting = ref(false);
 const isZipping = ref(false);
+let splitGeneration = 0;
+let isUnmounted = false;
 
 const ratioOptions = [
   { label: '4:3', value: '4:3' },
@@ -79,10 +83,6 @@ const directionOptions = computed(() => [
     value: 'h',
   },
 ]);
-
-function generateId(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
 
 function clearOutput(): void {
   if (outputUrl.value) {
@@ -104,7 +104,7 @@ function handleMultiUpload(files: File[]): void {
   const valid = files.filter(f => isSupportedImageFile(f));
   for (const file of valid) {
     multiFiles.value.push({
-      id: generateId(),
+      id: generateRandomId(),
       name: file.name,
       file,
       url: URL.createObjectURL(file),
@@ -149,7 +149,7 @@ function getRatioFactor(): number {
 }
 
 async function generateCollage(): Promise<void> {
-  if (multiFiles.value.length === 0) {
+  if (multiFiles.value.length === 0 || isBuilding.value) {
     return;
   }
   isBuilding.value = true;
@@ -161,13 +161,17 @@ async function generateCollage(): Promise<void> {
       loaded.push(await loadImageFromBlob(item.file));
     }
 
-    const cols = Math.max(1, collageCols.value);
-    const gap = Math.max(0, collageGap.value);
-    const cellW = Math.max(100, collageCellW.value);
+    const cols = Math.max(1, Number(collageCols.value) || 3);
+    const gap = Math.max(0, Number(collageGap.value) || 0);
+    const cellW = Math.max(100, Number(collageCellW.value) || 600);
     const cellH = Math.round(cellW * getRatioFactor());
     const rows = Math.ceil(loaded.length / cols);
 
-    const canvas = createCanvas(cols * cellW + (cols + 1) * gap, rows * cellH + (rows + 1) * gap);
+    const rawW = cols * cellW + (cols + 1) * gap;
+    const rawH = rows * cellH + (rows + 1) * gap;
+    const canvas = createCanvas(rawW, rawH);
+    const scaleX = canvas.width / rawW;
+    const scaleY = canvas.height / rawH;
     const ctx = get2dContext(canvas);
     ctx.fillStyle = collageBg.value;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -175,12 +179,15 @@ async function generateCollage(): Promise<void> {
     loaded.forEach((item, index) => {
       const col = index % cols;
       const row = Math.floor(index / cols);
-      const x = gap + col * (cellW + gap);
-      const y = gap + row * (cellH + gap);
-      drawImageCover(ctx, item.img, x, y, cellW, cellH);
+      const x = (gap + col * (cellW + gap)) * scaleX;
+      const y = (gap + row * (cellH + gap)) * scaleY;
+      drawImageCover(ctx, item.img, x, y, cellW * scaleX, cellH * scaleY);
     });
 
     const blob = await canvasToBlob(canvas, 'image/png');
+    if (isUnmounted) {
+      return;
+    }
     outputBlob.value = blob;
     outputUrl.value = URL.createObjectURL(blob);
     outputDims.value = { width: canvas.width, height: canvas.height };
@@ -198,7 +205,7 @@ async function generateCollage(): Promise<void> {
 }
 
 async function generateStitch(): Promise<void> {
-  if (multiFiles.value.length === 0) {
+  if (multiFiles.value.length === 0 || isBuilding.value) {
     return;
   }
   isBuilding.value = true;
@@ -210,7 +217,7 @@ async function generateStitch(): Promise<void> {
       loaded.push(await loadImageFromBlob(item.file));
     }
 
-    const gap = Math.max(0, stitchGap.value);
+    const gap = Math.max(0, Number(stitchGap.value) || 0);
     let canvas: HTMLCanvasElement;
 
     if (stitchDir.value === 'v') {
@@ -218,14 +225,17 @@ async function generateStitch(): Promise<void> {
       const heights = loaded.map(i => Math.max(1, Math.round((i.height * maxW) / i.width)));
       const totalH = heights.reduce((sum, h) => sum + h, 0) + gap * Math.max(0, loaded.length - 1);
       canvas = createCanvas(maxW, totalH);
+      const scale = canvas.height / totalH;
+      const drawW = canvas.width;
       const ctx = get2dContext(canvas);
       ctx.fillStyle = stitchBg.value;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       let y = 0;
       loaded.forEach((item, idx) => {
-        ctx.drawImage(item.img, 0, y, maxW, heights[idx]);
-        y += heights[idx] + gap;
+        const h = heights[idx] * scale;
+        ctx.drawImage(item.img, 0, y, drawW, h);
+        y += h + gap * scale;
       });
     }
     else {
@@ -233,18 +243,24 @@ async function generateStitch(): Promise<void> {
       const widths = loaded.map(i => Math.max(1, Math.round((i.width * maxH) / i.height)));
       const totalW = widths.reduce((sum, w) => sum + w, 0) + gap * Math.max(0, loaded.length - 1);
       canvas = createCanvas(totalW, maxH);
+      const scale = canvas.width / totalW;
+      const drawH = canvas.height;
       const ctx = get2dContext(canvas);
       ctx.fillStyle = stitchBg.value;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       let x = 0;
       loaded.forEach((item, idx) => {
-        ctx.drawImage(item.img, x, 0, widths[idx], maxH);
-        x += widths[idx] + gap;
+        const w = widths[idx] * scale;
+        ctx.drawImage(item.img, x, 0, w, drawH);
+        x += w + gap * scale;
       });
     }
 
     const blob = await canvasToBlob(canvas, 'image/png');
+    if (isUnmounted) {
+      return;
+    }
     outputBlob.value = blob;
     outputUrl.value = URL.createObjectURL(blob);
     outputDims.value = { width: canvas.width, height: canvas.height };
@@ -265,11 +281,19 @@ async function generateGridSplit(): Promise<void> {
   if (!splitFile.value) {
     return;
   }
+  const activeFile = splitFile.value;
+  const generation = ++splitGeneration;
+  isSplitting.value = true;
   clearSplitCells();
-  const loaded = await loadImageFromBlob(splitFile.value);
+
+  let loaded: Awaited<ReturnType<typeof loadImageFromBlob>> | null = null;
   try {
-    const rows = Math.max(1, splitRows.value);
-    const cols = Math.max(1, splitCols.value);
+    loaded = await loadImageFromBlob(activeFile);
+    if (isUnmounted || generation !== splitGeneration) {
+      return;
+    }
+    const rows = Math.max(1, Math.min(6, Number(splitRows.value) || 3));
+    const cols = Math.max(1, Math.min(6, Number(splitCols.value) || 3));
 
     let srcX = 0;
     let srcY = 0;
@@ -286,10 +310,15 @@ async function generateGridSplit(): Promise<void> {
 
     const cellW = Math.max(1, Math.floor(srcW / cols));
     const cellH = Math.max(1, Math.floor(srcH / rows));
-    const base = getBaseName(splitFile.value.name);
+    const base = getBaseName(activeFile.name);
+    const created: SplitCell[] = [];
 
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
+        if (isUnmounted || generation !== splitGeneration) {
+          created.forEach(cell => URL.revokeObjectURL(cell.url));
+          return;
+        }
         const index = r * cols + c + 1;
         const cellCanvas = createCanvas(cellW, cellH);
         get2dContext(cellCanvas).drawImage(
@@ -304,7 +333,7 @@ async function generateGridSplit(): Promise<void> {
           cellH,
         );
         const blob = await canvasToBlob(cellCanvas, 'image/png');
-        splitCells.value.push({
+        created.push({
           index,
           name: `${base}-${index}.png`,
           url: URL.createObjectURL(blob),
@@ -312,20 +341,34 @@ async function generateGridSplit(): Promise<void> {
         });
       }
     }
+    if (isUnmounted || generation !== splitGeneration) {
+      created.forEach(cell => URL.revokeObjectURL(cell.url));
+      return;
+    }
+    splitCells.value = created;
   }
   catch (err) {
-    message.error(err instanceof Error
-      ? err.message
-      : 'Grid split failed');
+    if (!isUnmounted && generation === splitGeneration) {
+      message.error(err instanceof Error
+        ? err.message
+        : 'Grid split failed');
+    }
   }
   finally {
-    loaded.revoke();
+    loaded?.revoke();
+    if (generation === splitGeneration) {
+      isSplitting.value = false;
+    }
   }
 }
 
 function handleSplitUpload(file: File): void {
+  if (!isSupportedImageFile(file)) {
+    message.warning('Unsupported image file');
+    return;
+  }
   splitFile.value = file;
-  generateGridSplit();
+  void generateGridSplit();
 }
 
 async function downloadSplitZip(): Promise<void> {
@@ -338,6 +381,9 @@ async function downloadSplitZip(): Promise<void> {
       splitCells.value.map(cell => ({ blob: cell.blob, name: cell.name })),
       'grid-split.zip',
     );
+  }
+  catch (err) {
+    message.error(err instanceof Error ? err.message : 'ZIP export failed');
   }
   finally {
     isZipping.value = false;
@@ -352,6 +398,8 @@ function downloadSingleOutput(): void {
 }
 
 onBeforeUnmount(() => {
+  isUnmounted = true;
+  splitGeneration++;
   clearMultiFiles();
   clearSplitCells();
 });
@@ -359,6 +407,20 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-col gap-4">
+    <c-file-upload
+      v-if="activeTab !== 'split'"
+      multiple
+      accept="image/*,.png,.jpg,.jpeg,.webp"
+      :title="t('tools.image-collage.dropMultiple')"
+      @files-upload="handleMultiUpload"
+    />
+    <c-file-upload
+      v-else
+      accept="image/*,.png,.jpg,.jpeg,.webp"
+      :title="t('tools.image-collage.dropSingle')"
+      @file-upload="handleSplitUpload"
+    />
+
     <c-card>
       <n-tabs v-model:value="activeTab" type="line" animated>
         <n-tab-pane name="collage">
@@ -370,13 +432,6 @@ onBeforeUnmount(() => {
           </template>
 
           <div class="mt-3 flex flex-col gap-4">
-            <c-file-upload
-              multiple
-              accept="image/*,.png,.jpg,.jpeg,.webp"
-              :title="t('tools.image-collage.dropMultiple')"
-              @files-upload="handleMultiUpload"
-            />
-
             <div class="grid grid-cols-2 gap-4 md:grid-cols-5">
               <div>
                 <div class="mb-1 text-sm">
@@ -411,15 +466,15 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="flex flex-wrap gap-2">
-              <c-button type="primary" :loading="isBuilding" :disabled="multiFiles.length === 0" @click="generateCollage">
+              <n-button type="primary" :loading="isBuilding" :disabled="multiFiles.length === 0" @click="generateCollage">
                 {{ t('tools.image-collage.generateCollage') }}
-              </c-button>
-              <c-button v-if="multiFiles.length > 0" type="error" secondary @click="clearMultiFiles">
+              </n-button>
+              <n-button v-if="multiFiles.length > 0" type="error" secondary @click="clearMultiFiles">
                 <template #icon>
                   <n-icon :component="Trash" />
                 </template>
                 {{ t('tools.image-collage.clear') }}
-              </c-button>
+              </n-button>
             </div>
           </div>
         </n-tab-pane>
@@ -433,13 +488,6 @@ onBeforeUnmount(() => {
           </template>
 
           <div class="mt-3 flex flex-col gap-4">
-            <c-file-upload
-              multiple
-              accept="image/*,.png,.jpg,.jpeg,.webp"
-              :title="t('tools.image-collage.dropMultiple')"
-              @files-upload="handleMultiUpload"
-            />
-
             <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
               <div>
                 <div class="mb-1 text-sm">
@@ -462,15 +510,15 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="flex flex-wrap gap-2">
-              <c-button type="primary" :loading="isBuilding" :disabled="multiFiles.length === 0" @click="generateStitch">
+              <n-button type="primary" :loading="isBuilding" :disabled="multiFiles.length === 0" @click="generateStitch">
                 {{ t('tools.image-collage.generateStitch') }}
-              </c-button>
-              <c-button v-if="multiFiles.length > 0" type="error" secondary @click="clearMultiFiles">
+              </n-button>
+              <n-button v-if="multiFiles.length > 0" type="error" secondary @click="clearMultiFiles">
                 <template #icon>
                   <n-icon :component="Trash" />
                 </template>
                 {{ t('tools.image-collage.clear') }}
-              </c-button>
+              </n-button>
             </div>
           </div>
         </n-tab-pane>
@@ -484,12 +532,6 @@ onBeforeUnmount(() => {
           </template>
 
           <div class="mt-3 flex flex-col gap-4">
-            <c-file-upload
-              accept="image/*,.png,.jpg,.jpeg,.webp"
-              :title="t('tools.image-collage.dropSingle')"
-              @file-upload="handleSplitUpload"
-            />
-
             <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
               <div>
                 <div class="mb-1 text-sm">
@@ -511,15 +553,15 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="flex flex-wrap gap-2">
-              <c-button type="primary" :disabled="!splitFile" @click="generateGridSplit">
+              <n-button type="primary" :loading="isSplitting" :disabled="!splitFile" @click="generateGridSplit">
                 {{ t('tools.image-collage.generateSplit') }}
-              </c-button>
-              <c-button v-if="splitCells.length > 0" type="success" :loading="isZipping" @click="downloadSplitZip">
+              </n-button>
+              <n-button v-if="splitCells.length > 0" type="success" :loading="isZipping" @click="downloadSplitZip">
                 <template #icon>
                   <n-icon :component="FileZip" />
                 </template>
                 {{ t('tools.image-collage.downloadZip') }}
-              </c-button>
+              </n-button>
             </div>
           </div>
         </n-tab-pane>
@@ -527,11 +569,11 @@ onBeforeUnmount(() => {
     </c-card>
 
     <c-card v-if="activeTab !== 'split' && multiFiles.length > 0" :title="t('tools.image-collage.orderTitle', { count: multiFiles.length })">
-      <div class="grid grid-cols-2 gap-3 md:grid-cols-6 sm:grid-cols-4">
+      <div class="grid grid-cols-2 gap-3 md:grid-cols-5 sm:grid-cols-3">
         <div
           v-for="(item, idx) in multiFiles"
           :key="item.id"
-          class="flex flex-col gap-1.5 border border-gray-200 rounded-lg p-2 dark:border-zinc-700"
+          class="flex flex-col gap-1.5 rounded-lg bg-background p-2"
         >
           <img :src="item.url" class="h-20 w-full rounded object-cover" :alt="item.name">
           <div class="truncate text-xs" :title="item.name">
@@ -539,18 +581,36 @@ onBeforeUnmount(() => {
           </div>
           <div class="flex items-center justify-between">
             <div class="flex gap-1">
-              <n-button size="tiny" quaternary :disabled="idx === 0" @click="moveMultiItem(idx, -1)">
+              <n-button
+                size="small"
+                quaternary
+                :disabled="idx === 0"
+                :aria-label="`Move up ${item.name}`"
+                @click="moveMultiItem(idx, -1)"
+              >
                 <template #icon>
                   <n-icon :component="ArrowUp" />
                 </template>
               </n-button>
-              <n-button size="tiny" quaternary :disabled="idx === multiFiles.length - 1" @click="moveMultiItem(idx, 1)">
+              <n-button
+                size="small"
+                quaternary
+                :disabled="idx === multiFiles.length - 1"
+                :aria-label="`Move down ${item.name}`"
+                @click="moveMultiItem(idx, 1)"
+              >
                 <template #icon>
                   <n-icon :component="ArrowDown" />
                 </template>
               </n-button>
             </div>
-            <n-button size="tiny" quaternary type="error" @click="removeMultiItem(idx)">
+            <n-button
+              size="small"
+              quaternary
+              type="error"
+              :aria-label="`Remove ${item.name}`"
+              @click="removeMultiItem(idx)"
+            >
               <template #icon>
                 <n-icon :component="Trash" />
               </template>
@@ -562,28 +622,25 @@ onBeforeUnmount(() => {
 
     <c-card v-if="activeTab !== 'split' && outputUrl && outputDims" :title="`${t('tools.image-collage.result')} (${outputDims.width}×${outputDims.height})`">
       <div class="flex flex-col items-center gap-3">
-        <img :src="outputUrl" class="max-h-520px border border-gray-200 rounded-lg object-contain dark:border-zinc-700" alt="Result">
-        <c-button type="primary" @click="downloadSingleOutput">
+        <img :src="outputUrl" class="max-h-520px rounded-lg object-contain" :alt="outputFilename">
+        <n-button type="primary" @click="downloadSingleOutput">
           <template #icon>
             <n-icon :component="Download" />
           </template>
           {{ t('tools.image-collage.download') }}
-        </c-button>
+        </n-button>
       </div>
     </c-card>
 
     <c-card v-if="activeTab === 'split' && splitCells.length > 0" :title="t('tools.image-collage.splitResults', { count: splitCells.length })">
-      <div
-        class="grid gap-3"
-        :style="{ gridTemplateColumns: `repeat(${Math.min(splitCols, 6)}, minmax(0, 1fr))` }"
-      >
+      <div class="grid grid-cols-2 gap-3 md:grid-cols-4 sm:grid-cols-3">
         <div
           v-for="cell in splitCells"
           :key="cell.index"
-          class="flex flex-col items-center gap-2 border border-gray-200 rounded-lg p-2 dark:border-zinc-700"
+          class="flex flex-col items-center gap-2 rounded-lg bg-background p-2"
         >
           <img :src="cell.url" class="w-full rounded object-cover" :alt="cell.name">
-          <n-button size="tiny" secondary type="primary" @click="downloadBlob(cell.blob, cell.name)">
+          <n-button size="small" secondary type="primary" @click="downloadBlob(cell.blob, cell.name)">
             <template #icon>
               <n-icon :component="Download" />
             </template>

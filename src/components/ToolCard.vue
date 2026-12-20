@@ -30,7 +30,7 @@ const styleStore = useStyleStore();
         </div>
       </div>
 
-      <div class="tool-title truncat my-8px">
+      <div class="tool-title truncate my-8px">
         {{ tool.name }}
       </div>
 
@@ -84,6 +84,13 @@ const styleStore = useStyleStore();
   .tool-description {
     font-size: var(--type-control);
     line-height: 1.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool-card,
+  .tool-icon {
+    transition: none;
   }
 }
 </style>

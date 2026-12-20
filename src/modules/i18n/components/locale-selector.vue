@@ -12,7 +12,6 @@ const localesLong: Record<string, string> = {
   fr: 'Français',
   no: 'Norwegian',
   pt: 'Português',
-  ru: 'Русский',
   uk: 'Українська',
   'zh-TW': '繁體中文',
   vi: 'Tiếng Việt',

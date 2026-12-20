@@ -2,6 +2,41 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## Version 2026.12.20
+
+### Bug Fixes & Hardening (Impeccable + EGM Audit Remediation)
+- **修復 `<c-button>` API 錯配導致 3 處執行期崩潰與靜默失效**：
+  - 將 `id-photo-maker`、`image-collage`、`image-upscaler` 及全部 10 個 `888imgtools` 工具的操作按鈕遷移至 `<n-button>`，修復 `type="info|success"` 在 `c-button.theme.ts` 讀取 `undefined.textColor` 拋出 `TypeError` 的崩潰，並恢復全部 `#icon`、`:loading` 與 `secondary` 狀態顯示。
+  - `src/ui/c-button/c-button.vue` 補上原生 `type="button"`、`:disabled`、`:aria-disabled` 與安全 `variantTheme` fallback，並停止將 `:href`/`:to` 洩漏到 `<button>`。
+- **PWA 自動恢復斷路器與 `PwaUpdatePrompt` 修復**：
+  - `index.html` 的 `autoRecover()` 加入 `sessionStorage` 單次防迴圈保護（60 秒窗口）、離線檢查，改為僅清除 `workbox-*` 快取（避免誤刪已下載 AI 模型），並移除已廢棄的 `location.reload(true)`；`404.page.vue` 同步收斂並改用 i18n 鍵值與品牌色票。
+  - `src/main.ts` 改於 `router.isReady()` 後掛載應用；`PwaUpdatePrompt.vue` 將 `hasEditedPageData` 限定於工具頁且切頁自動重置，移除無效 `offline` 監聽與未用參數，加入 5 秒套用逾時提示，並修正深色模式錯誤文字對比度（`#fca5a5` / `#b42318`）。
+- **影像服務層與記憶體／並行安全加固 (`src/services/image/canvas.ts`, `src/services/image/ai.ts`)**：
+  - `canvas.ts` 新增 `fitWithinCanvasLimits()`（上限 8192px / 16.7 MP，保護 iOS Safari）、`dedupeZipNames()`（`downloadZip` 內建防檔名覆寫）、排除 `image/svg+xml` 誤判，並支援 `.heif`。
+  - `ai.ts` 建立單例序列推論佇列、多監聽者進度廣播與 `removeBackgroundWithImgly()`（自動 WebGPU → CPU/WASM fallback）；修正 `MODNet` EXIF 方向錯位與 alpha 乘算（並於 `finally` 釋放中間 tensor）；修正 `Swin2SR` 單通道灰階圖誤讀鄰近像素問題。
+- **10 個影像工具全面修補**：
+  - `image-annotator`：歷史快照移出 Vue deep reactivity 並加入 160 MB / 12 筆上限、`requestAnimationFrame` 節流、`pointercancel`/`lostpointercapture` 正確還原筆畫、`Ctrl/Cmd+Z` 快捷鍵與除零防護。
+  - `gif-maker`：修復 `seeked` 在 `currentTime === targetTime` 時永久掛起的問題，加入 5 秒逾時／錯誤處理／影片元素釋放、`AbortController` 取消、影片預覽播放器、300 幀上限與 `releaseFrames` 串流釋放記憶體。
+  - `remove-background` & `id-photo-maker`：改為序列處理避免 WASM/GPU OOM、補齊 `engine` 切換監聽與 generation 防競態；`id-photo-maker` 寫入真實 JPEG JFIF 300 DPI 標頭；`remove-background` 修復深色模式白底遮罩與 `inset: 0`。
+  - `exif-cleaner`：改採單檔獨立 `try/catch` 與重試按鈕（消除單檔失敗導致整批永久轉圈）、支援 `.heic/.heif` 解碼並加上 generation 防護。
+  - `image-watermark`、`image-collage`、`image-compression`、`image-upscaler`、`social-cover-maker`：補齊旋轉平鋪對角線覆蓋、響應式切圖格線、WebP 編碼支援偵測、本地字型 `'Gen Jyuu Gothic'`、i18n 預設文案、ZIP 例外處理、`watchDebounced` 與 `generateRandomId()` 重用。
+
+### Accessibility, Theming & UI Architecture
+- **共用 `<ImageCompareSlider>` 元件 (`src/components/ImageCompareSlider.vue`)**：統一 `image-compression` 與 `image-upscaler` 比較滑桿，支援 Pointer Events、`touch-action: none`、`pointercancel` 清理與鍵盤 `role="slider"` 操作，並移除 `inset: 0` 相容 Smart TV。
+- **無障礙與對比度修復**：
+  - `src/ui/c-file-upload/c-file-upload.vue`：加入 `role="button"`、`tabindex="0"`、Enter/Space 鍵盤操作、移除巢狀按鈕、i18n 化並改用高對比品牌色票（解決 10 個影像工具路由實測的 `1.7:1–3.6:1` `low-contrast`）。
+  - `src/components/NavbarButtons.vue`：語系選單改為 `trigger="click"`（修復觸控與鍵盤無法切換 8 種語系）；`CollapsibleToolMenu.vue` 分類標題改為原生 `<button :aria-expanded>`；`FavoriteButton.vue` 補齊 `aria-label` 與 `aria-pressed`；`Home.page.vue` 補齊 `<h1>`→`<h2>` 層級；`ToolCard.vue` 修復 `truncat` 拼字錯誤。
+  - `src/themes.ts` 與 `src/ui/theme/themes.ts`：分離 `successColor`（`#1B6B4A` / `#5FD3A0`）與 `warningColor`（`#9E3F17` / `#FFB010`），移除舊橄欖綠殘留。
+  - `src/plugins/i18n.plugin.ts`：`fallbackLocale` 改為 `en` 優先再回退 `zh-TW`；`locale-selector.vue` 移除無效 `ru` 項目；`tool.layout.vue` 渲染 `toolDescription` 並改用確定性推薦排序。
+
+### Infrastructure, Cleanup & Docs
+- **Nginx 與 Vite PWA 優化**：`nginx.conf` 新增 `/assets/` `=404` 與 `immutable` 快取、app shell / `sw.js` `no-cache`；`vite.config.ts` manifest 色彩對齊 `#FFB010` / `#FFF0CC` 並將 precache 上限調降至 `8 MiB`。
+- **移除重複工具與雜物**：下線已被 `image-compression` 覆蓋的 `src/tools/image-converter/`（保留 `redirectFrom: ['/image-converter']`），刪除根目錄 `debug_tongwen_length.{js,ts}` 與 `image.png`。
+- **探索檔與文件同步**：`scripts/generate-discovery.mjs` 自動產生 `public/SKILL.md`（修正線上 404 與舊版漏工具／程式碼誤植問題）；同步更新 `docs/architecture.md`、`docs/webmcp.md`、`README.md`、`README.zh-TW.md`、`SKILL.md`、`index.html`（`lang="zh-TW"` 與誠實揭露模型下載）與 `color-contrast-checker/README.md`。
+- **移除 `flow.aiurl.tw` 第三方追蹤腳本**：從 `index.html` 徹底移除 `https://flow.aiurl.tw/script.js` 外部統計腳本。
+- **OpenSpec `p2p-file-transfer` 規格對齊與歸檔**：依實際 `src/tools/p2p-file-transfer/p2p-file-transfer.vue` 實作對齊規格（PeerJS 單一信令模式、`?connect=<peerId>` 自動連線連結、收端同意流程、`CHUNK_SIZE = 16384` (16 KB) 與 `MAX_BUFFER = 65536` (64 KB)），同步建立主規格 `openspec/specs/p2p-file-transfer/spec.md` 並將變更歸檔至 `openspec/changes/archive/2026-12-20-p2p-file-transfer/`。
+- **測試補齊**：擴充 `src/services/image/canvas.test.ts` 與 `src/components/PwaUpdatePrompt.test.ts`，並新增 `src/services/image/ai.test.ts` 與 `src/tools/gif-maker/gif-encoder.test.ts`。
+
 ## Version 2026.12.18
 
 ### Features

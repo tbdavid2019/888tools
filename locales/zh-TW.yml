@@ -1,3 +1,8 @@
+components:
+  fileUpload:
+    title: '拖曳檔案到此處，或點擊選擇檔案'
+    or: '或'
+    browse: '瀏覽檔案'
 pwaUpdate:
   title: '有新版本可用'
   description: '更新已準備就緒。完成手邊工作後，重新載入即可使用最新版。'
@@ -56,6 +61,7 @@ about:
   notFound: '404 頁面不存在'
   sorry: '抱歉，該頁面似乎不存在'
   maybe: '也許快取出現了一些問題，試試強制重新整理頁面？'
+  clearCacheAndReload: '強制清除快取並重整'
   backHome: '返回主頁'
 favoriteButton:
   remove: '取消收藏'

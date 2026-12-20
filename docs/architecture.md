@@ -1,9 +1,9 @@
 # Architecture & Technical Design
 
-[![Vite](https://img.shields.io/badge/Vite-5.x-646CFF)](#)
+[![Vite](https://img.shields.io/badge/Vite-8.x-646CFF)](#)
 [![Vue 3](https://img.shields.io/badge/Vue-3.x-42b883)](#)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6)](#)
-[![Playwright SSG](https://img.shields.io/badge/SSG-Playwright%20Prerender-2e7d32)](#)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.x-3178c6)](#)
+[![Node SSG](https://img.shields.io/badge/SSG-Node%20HTML%20Prerender-2e7d32)](#)
 [![WCAG 2.1 AA/AAA](https://img.shields.io/badge/Design-WCAG%20AA%2FAAA-FFB010)](#)
 
 > Main Repository: **[https://github.com/tbdavid2019/888tools](https://github.com/tbdavid2019/888tools)**  
@@ -13,7 +13,7 @@
 
 ## High-Level System Architecture
 
-888tools is architected as a **100% Client-Side Single Page Application (SPA)** with an automated **Build-Time Static Site Generation (SSG) Prerendering Pipeline**.
+888tools is architected as a **Client-Side Single Page Application (SPA)** with an automated **Build-Time Static Site Generation (SSG) HTML Prerendering Pipeline**.
 
 ```text
 Source Code (Vue 3 / TypeScript / UnoCSS)
@@ -22,16 +22,16 @@ Source Code (Vue 3 / TypeScript / UnoCSS)
      Vite Production Build (`dist/`)
                     │
                     ▼
-Playwright Headless Chromium Prerender Engine
-  ├── Generates static index.html for all 115+ tool routes
+Pure Node HTML Prerender Engine (`scripts/prerender.mjs`)
+  ├── Generates static index.html for all 127+ tool routes
   ├── Injects page-specific JSON-LD Schema.org metadata
-  └── Emits machine discovery files (/llms.txt, sitemap.xml, robots.txt)
+  └── Emits machine discovery files (/llms.txt, /SKILL.md, sitemap.xml, robots.txt)
                     │
                     ▼
 Static Distribution (GitHub Pages / Nginx / Cloudflare Pages)
                     │
                     ▼
-Edge Delivery (Zero backend runtime required, 100% private in-browser compute)
+Edge Delivery (Zero backend required for core tools; optional AI tools download open-source models)
 ```
 
 ---
@@ -40,16 +40,23 @@ Edge Delivery (Zero backend runtime required, 100% private in-browser compute)
 
 Because developer utility sites are heavily reliant on organic search discovery and LLM retrieval, 888tools solves the traditional SPA indexing penalty through build-time automation:
 
-1. **Playwright Chromium Static Prerendering ([`scripts/prerender.mjs`](../scripts/prerender.mjs))**:
-   During `pnpm build`, a local headless Chromium instance boots up and visits all 115+ routes, executing scripts in the `zh-TW` locale and Taipei timezone to serialize DOM snapshots into dedicated `index.html` files. Search engine crawlers receive complete, fast-rendering HTML without executing client JavaScript.
+1. **Pure Node Static HTML Prerendering ([`scripts/prerender.mjs`](../scripts/prerender.mjs))**:
+   During `pnpm build`, `scripts/prerender.mjs` rewrites the built HTML template in pure Node.js (zero headless browser required) to emit dedicated route HTML files with page-specific titles, descriptions, canonical links, and JSON-LD metadata.
 2. **Structured Data Injection (JSON-LD)**:
    - **Homepage**: Injects `WebSite` and `ItemList` schema.
    - **Tool Pages**: Injects `SoftwareApplication` schema with application category, operating system, and feature descriptors.
    - **About Page**: Injects `AboutPage` schema.
 3. **Machine-Readable Discovery Files ([`scripts/generate-discovery.mjs`](../scripts/generate-discovery.mjs))**:
    - **`/llms.txt`**: Standardized markdown documentation optimized for AI agents and LLM crawlers per [llmstxt.org](https://llmstxt.org/).
+   - **`/SKILL.md`**: Auto-generated agent skill manifest synced from `src/tools/index.ts` and `src/services/webmcp/tools/`.
    - **`/sitemap.xml`**: Automatically computed URLs for all static pages and tools with canonical URLs.
    - **`/robots.txt`**: Automated indexing policies and sitemap linkages.
+
+## 1b. Image Processing Service Layer (`src/services/image/`)
+
+- **`canvas.ts`**: Shared blob loading, safe dimension clamping (`MAX_CANVAS_SIDE = 8192`, `MAX_CANVAS_PIXELS = 16.7 MP`), MIME encoding probes, ZIP filename deduplication (`dedupeZipNames`), and object-fit cover drawing.
+- **`ai.ts`**: Serialized local AI inference queue supporting MODNet background removal (`@huggingface/transformers`), `@imgly/background-removal` (with WebGPU-to-CPU fallback), and Swin2SR 2× upscaling. Note: AI model weights and WASM runtimes are fetched from external CDNs on first use.
+- **PWA Update Safety (`src/components/PwaUpdatePrompt.vue`)**: Protects active tool edits before reloading, auto-applies waiting SW updates on 404 routes once per path, and guards against reload loops via `index.html` circuit breaker.
 
 ---
 

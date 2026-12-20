@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { removeBackground } from '@imgly/background-removal';
 import { Download, LayoutGrid, Trash, Wand } from '@vicons/tabler';
 import { useMessage } from 'naive-ui';
-import { removeBackgroundWithModnet } from '@/services/image/ai';
+import { removeBackgroundWithImgly, removeBackgroundWithModnet } from '@/services/image/ai';
 import {
   canvasToBlob,
   createCanvas,
   downloadBlob,
   get2dContext,
   getBaseName,
+  isSupportedImageFile,
   loadImageFromBlob,
 } from '@/services/image/canvas';
+import { useStyleStore } from '@/stores/style.store';
+import { kanagawaDarkPalette, kanagawaLightPalette } from '@/theme/palette';
 
 interface IdSizePreset {
   key: string;
@@ -35,6 +37,8 @@ const BG_PRESETS = [
 
 const { t } = useI18n();
 const message = useMessage();
+const styleStore = useStyleStore();
+const palette = computed(() => (styleStore.isDarkTheme ? kanagawaDarkPalette : kanagawaLightPalette));
 
 const engine = ref<'modnet' | 'isnet'>('modnet');
 const selectedSizeKey = ref('2inch');
@@ -48,6 +52,8 @@ const cutoutCanvas = ref<HTMLCanvasElement | null>(null);
 const previewCanvasRef = ref<HTMLCanvasElement | null>(null);
 const isProcessing = ref(false);
 const statusText = ref('');
+let cutoutGeneration = 0;
+let isUnmounted = false;
 
 const sizeOptions = computed(() =>
   ID_SIZES.map(preset => ({
@@ -70,6 +76,29 @@ const engineOptions = computed(() => [
 const activePreset = computed(() =>
   ID_SIZES.find(preset => preset.key === selectedSizeKey.value) ?? ID_SIZES[1],
 );
+
+/** Write JFIF APP0 density metadata (DPI) into a JPEG Blob when present. */
+async function stampJpegDpi(blob: Blob, dpi = 300): Promise<Blob> {
+  if (blob.type !== 'image/jpeg') {
+    return blob;
+  }
+  const buffer = new Uint8Array(await blob.arrayBuffer());
+  // Verify SOI + JFIF APP0 marker (FF D8 FF E0 .. .. 'J' 'F' 'I' 'F' 00)
+  if (
+    buffer.length > 20
+    && buffer[0] === 0xFF && buffer[1] === 0xD8
+    && buffer[2] === 0xFF && buffer[3] === 0xE0
+    && buffer[6] === 0x4A && buffer[7] === 0x46 && buffer[8] === 0x49 && buffer[9] === 0x46 && buffer[10] === 0x00
+  ) {
+    buffer[13] = 1; // dots per inch
+    buffer[14] = (dpi >> 8) & 0xFF;
+    buffer[15] = dpi & 0xFF;
+    buffer[16] = (dpi >> 8) & 0xFF;
+    buffer[17] = dpi & 0xFF;
+    return new Blob([buffer], { type: 'image/jpeg' });
+  }
+  return blob;
+}
 
 function renderComposite(targetCanvas: HTMLCanvasElement): void {
   const cutout = cutoutCanvas.value;
@@ -100,51 +129,58 @@ function redrawPreview(): void {
 }
 
 async function generateCutout(): Promise<void> {
-  if (!sourceFile.value || isProcessing.value) {
+  if (!sourceFile.value) {
     return;
   }
+  const activeFile = sourceFile.value;
+  const generation = ++cutoutGeneration;
   isProcessing.value = true;
   statusText.value = t('tools.id-photo-maker.processing');
 
-  try {
-    if (engine.value === 'modnet') {
-      cutoutCanvas.value = await removeBackgroundWithModnet(sourceFile.value, (update) => {
-        if (update.stage === 'downloading') {
-          statusText.value = t('tools.id-photo-maker.downloadingModel', { percent: update.percent ?? 0 });
-        }
-        else if (update.stage === 'inferring') {
-          statusText.value = t('tools.id-photo-maker.inferring');
-        }
-      });
+  const onProgress = (update: { stage: string; percent?: number }) => {
+    if (isUnmounted || generation !== cutoutGeneration) {
+      return;
+    }
+    if (update.stage === 'downloading') {
+      statusText.value = t('tools.id-photo-maker.downloadingModel', { percent: update.percent ?? 0 });
+    }
+    else if (update.stage === 'inferring') {
+      statusText.value = t('tools.id-photo-maker.inferring');
     }
     else {
-      const blob = await removeBackground(sourceFile.value, {
-        device: 'gpu',
-        model: 'isnet',
-        output: { format: 'image/png', quality: 1 },
-        progress: (_key: string, current: number, total: number) => {
-          if (total > 0) {
-            statusText.value = `${Math.round((current / total) * 100)}%`;
-          }
-        },
-      });
+      statusText.value = t('tools.id-photo-maker.processing');
+    }
+  };
+
+  try {
+    let resultCanvas: HTMLCanvasElement;
+    if (engine.value === 'modnet') {
+      resultCanvas = await removeBackgroundWithModnet(activeFile, onProgress);
+    }
+    else {
+      const blob = await removeBackgroundWithImgly(activeFile, onProgress);
       const loaded = await loadImageFromBlob(blob);
       try {
-        const canvas = createCanvas(loaded.width, loaded.height);
-        get2dContext(canvas).drawImage(loaded.img, 0, 0);
-        cutoutCanvas.value = canvas;
+        resultCanvas = createCanvas(loaded.width, loaded.height);
+        get2dContext(resultCanvas).drawImage(loaded.img, 0, 0);
       }
       finally {
         loaded.revoke();
       }
     }
 
+    if (isUnmounted || generation !== cutoutGeneration) {
+      return;
+    }
+    cutoutCanvas.value = resultCanvas;
     await nextTick();
     redrawPreview();
     statusText.value = t('tools.id-photo-maker.ready');
   }
   catch (err) {
-    console.error('ID photo failed:', err);
+    if (isUnmounted || generation !== cutoutGeneration) {
+      return;
+    }
     const msg = err instanceof Error
       ? err.message
       : String(err);
@@ -152,71 +188,91 @@ async function generateCutout(): Promise<void> {
     message.error(msg);
   }
   finally {
-    isProcessing.value = false;
+    if (generation === cutoutGeneration) {
+      isProcessing.value = false;
+    }
   }
 }
 
 function handleFileUpload(file: File): void {
+  if (!isSupportedImageFile(file)) {
+    message.warning(t('tools.id-photo-maker.processing'));
+    return;
+  }
   sourceFile.value = file;
   cutoutCanvas.value = null;
   statusText.value = '';
-  generateCutout();
+  void generateCutout();
 }
 
 async function downloadSingle(): Promise<void> {
   if (!cutoutCanvas.value || !sourceFile.value) {
     return;
   }
-  const preset = activePreset.value;
-  const out = createCanvas(preset.width, preset.height);
-  renderComposite(out);
-  const blob = await canvasToBlob(out, 'image/jpeg', 0.95);
-  downloadBlob(blob, `${getBaseName(sourceFile.value.name)}-id-${preset.key}.jpg`);
+  try {
+    const preset = activePreset.value;
+    const out = createCanvas(preset.width, preset.height);
+    renderComposite(out);
+    const rawBlob = await canvasToBlob(out, 'image/jpeg', 0.95);
+    const blob = await stampJpegDpi(rawBlob, 300);
+    downloadBlob(blob, `${getBaseName(sourceFile.value.name)}-id-${preset.key}.jpg`);
+  }
+  catch (err) {
+    message.error(err instanceof Error ? err.message : String(err));
+  }
 }
 
 async function downloadPrintSheet(): Promise<void> {
   if (!cutoutCanvas.value || !sourceFile.value) {
     return;
   }
-  // 4x6 inch photo print sheet at 300dpi = 1800 x 1200 px
-  const sheetW = 1800;
-  const sheetH = 1200;
-  const preset = activePreset.value;
-  const single = createCanvas(preset.width, preset.height);
-  renderComposite(single);
+  try {
+    // 4x6 inch photo print sheet at 300dpi = 1800 x 1200 px
+    const sheetW = 1800;
+    const sheetH = 1200;
+    const preset = activePreset.value;
+    const single = createCanvas(preset.width, preset.height);
+    renderComposite(single);
 
-  const sheet = createCanvas(sheetW, sheetH);
-  const ctx = get2dContext(sheet);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, sheetW, sheetH);
+    const sheet = createCanvas(sheetW, sheetH);
+    const ctx = get2dContext(sheet);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, sheetW, sheetH);
 
-  const gap = 24;
-  const cols = Math.max(1, Math.floor((sheetW - gap) / (preset.width + gap)));
-  const rows = Math.max(1, Math.floor((sheetH - gap) / (preset.height + gap)));
-  const totalW = cols * preset.width + (cols - 1) * gap;
-  const totalH = rows * preset.height + (rows - 1) * gap;
-  const startX = Math.floor((sheetW - totalW) / 2);
-  const startY = Math.floor((sheetH - totalH) / 2);
+    const gap = 24;
+    const cols = Math.max(1, Math.floor((sheetW - gap) / (preset.width + gap)));
+    const rows = Math.max(1, Math.floor((sheetH - gap) / (preset.height + gap)));
+    const totalW = cols * preset.width + (cols - 1) * gap;
+    const totalH = rows * preset.height + (rows - 1) * gap;
+    const startX = Math.floor((sheetW - totalW) / 2);
+    const startY = Math.floor((sheetH - totalH) / 2);
 
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const x = startX + c * (preset.width + gap);
-      const y = startY + r * (preset.height + gap);
-      ctx.drawImage(single, x, y);
-      ctx.strokeStyle = '#d1d5db';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x, y, preset.width, preset.height);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = startX + c * (preset.width + gap);
+        const y = startY + r * (preset.height + gap);
+        ctx.drawImage(single, x, y);
+        ctx.strokeStyle = '#d1d5db';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, preset.width, preset.height);
+      }
     }
-  }
 
-  const blob = await canvasToBlob(sheet, 'image/jpeg', 0.95);
-  downloadBlob(blob, `${getBaseName(sourceFile.value.name)}-id-sheet-4x6.jpg`);
+    const rawBlob = await canvasToBlob(sheet, 'image/jpeg', 0.95);
+    const blob = await stampJpegDpi(rawBlob, 300);
+    downloadBlob(blob, `${getBaseName(sourceFile.value.name)}-id-sheet-4x6.jpg`);
+  }
+  catch (err) {
+    message.error(err instanceof Error ? err.message : String(err));
+  }
 }
 
 function clearAll(): void {
+  cutoutGeneration++;
   sourceFile.value = null;
   cutoutCanvas.value = null;
   statusText.value = '';
+  isProcessing.value = false;
 }
 
 watch([
@@ -231,8 +287,13 @@ watch([
 
 watch(engine, () => {
   if (sourceFile.value) {
-    generateCutout();
+    void generateCutout();
   }
+});
+
+onBeforeUnmount(() => {
+  isUnmounted = true;
+  cutoutGeneration++;
 });
 </script>
 
@@ -249,17 +310,26 @@ watch(engine, () => {
         <c-card :title="t('tools.id-photo-maker.settings')">
           <div class="flex flex-col gap-4">
             <div>
-              <div class="mb-1 text-sm font-medium">
+              <label for="id-photo-engine" class="mb-1 block text-sm font-medium">
                 {{ t('tools.id-photo-maker.modelLabel') }}
-              </div>
-              <n-select v-model:value="engine" :options="engineOptions" :disabled="isProcessing" />
+              </label>
+              <n-select
+                v-model:value="engine"
+                :input-props="{ id: 'id-photo-engine' }"
+                :options="engineOptions"
+                :disabled="isProcessing"
+              />
             </div>
 
             <div>
-              <div class="mb-1 text-sm font-medium">
+              <label for="id-photo-size" class="mb-1 block text-sm font-medium">
                 {{ t('tools.id-photo-maker.sizeLabel') }}
-              </div>
-              <n-select v-model:value="selectedSizeKey" :options="sizeOptions" />
+              </label>
+              <n-select
+                v-model:value="selectedSizeKey"
+                :input-props="{ id: 'id-photo-size' }"
+                :options="sizeOptions"
+              />
             </div>
 
             <div>
@@ -271,13 +341,15 @@ watch(engine, () => {
                   v-for="preset in BG_PRESETS"
                   :key="preset.key"
                   type="button"
-                  class="flex cursor-pointer items-center gap-1.5 border rounded-md px-2.5 py-1 text-xs transition-colors"
-                  :class="bgColor.toLowerCase() === preset.color ? 'border-primary font-semibold' : 'border-gray-300 dark:border-zinc-700'"
+                  class="preset-chip"
+                  :class="{ 'is-active': bgColor.toLowerCase() === preset.color }"
+                  :aria-pressed="bgColor.toLowerCase() === preset.color ? 'true' : 'false'"
                   @click="bgColor = preset.color"
                 >
                   <span
-                    class="inline-block h-3.5 w-3.5 border border-gray-300 rounded-full"
-                    :style="{ backgroundColor: preset.color }"
+                    class="inline-block h-3.5 w-3.5 border rounded-full"
+                    :style="{ backgroundColor: preset.color, borderColor: palette.border }"
+                    aria-hidden="true"
                   />
                   {{ t(`tools.id-photo-maker.colors.${preset.key}`) }}
                 </button>
@@ -310,30 +382,30 @@ watch(engine, () => {
             </div>
 
             <div class="flex flex-wrap gap-2">
-              <c-button :loading="isProcessing" @click="generateCutout">
+              <n-button :loading="isProcessing" @click="generateCutout">
                 <template #icon>
                   <n-icon :component="Wand" />
                 </template>
                 {{ t('tools.id-photo-maker.rerun') }}
-              </c-button>
-              <c-button type="primary" :disabled="!cutoutCanvas || isProcessing" @click="downloadSingle">
+              </n-button>
+              <n-button type="primary" :disabled="!cutoutCanvas || isProcessing" @click="downloadSingle">
                 <template #icon>
                   <n-icon :component="Download" />
                 </template>
                 {{ t('tools.id-photo-maker.downloadSingle') }}
-              </c-button>
-              <c-button type="info" secondary :disabled="!cutoutCanvas || isProcessing" @click="downloadPrintSheet">
+              </n-button>
+              <n-button type="info" secondary :disabled="!cutoutCanvas || isProcessing" @click="downloadPrintSheet">
                 <template #icon>
                   <n-icon :component="LayoutGrid" />
                 </template>
                 {{ t('tools.id-photo-maker.downloadSheet') }}
-              </c-button>
-              <c-button type="error" secondary @click="clearAll">
+              </n-button>
+              <n-button type="error" secondary @click="clearAll">
                 <template #icon>
                   <n-icon :component="Trash" />
                 </template>
                 {{ t('tools.id-photo-maker.clear') }}
-              </c-button>
+              </n-button>
             </div>
           </div>
         </c-card>
@@ -341,7 +413,7 @@ watch(engine, () => {
 
       <n-gi span="1 m:6">
         <c-card :title="`${t('tools.id-photo-maker.preview')} (${activePreset.width}×${activePreset.height}px, 300dpi)`">
-          <div class="min-h-360px flex flex-col items-center justify-center gap-3 rounded-lg bg-gray-100/70 p-4 dark:bg-zinc-900/50">
+          <div class="min-h-360px flex flex-col items-center justify-center gap-3 rounded-lg bg-background p-4" aria-live="polite">
             <div v-if="isProcessing" class="flex flex-col items-center gap-2 py-12">
               <n-spin size="large" />
               <span class="text-xs opacity-80">{{ statusText }}</span>
@@ -349,9 +421,10 @@ watch(engine, () => {
             <canvas
               v-show="cutoutCanvas && !isProcessing"
               ref="previewCanvasRef"
-              class="max-h-420px max-w-full border border-gray-300 rounded shadow-sm dark:border-zinc-700"
+              :aria-label="t('tools.id-photo-maker.preview')"
+              class="max-h-420px max-w-full rounded shadow-sm"
             />
-            <div v-if="!isProcessing && statusText" class="text-xs opacity-75">
+            <div v-if="!isProcessing && statusText" class="text-xs opacity-80">
               {{ statusText }}
             </div>
           </div>
@@ -360,3 +433,30 @@ watch(engine, () => {
     </n-grid>
   </div>
 </template>
+
+<style scoped>
+.preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  cursor: pointer;
+  color: v-bind('palette.text');
+  background: v-bind('palette.surface');
+  border: 1px solid v-bind('palette.border');
+  transition: border-color 150ms ease;
+}
+
+.preset-chip.is-active {
+  border-color: v-bind('palette.accent');
+  font-weight: 700;
+}
+
+.preset-chip:focus-visible {
+  outline: 2px solid v-bind('palette.accent');
+  outline-offset: 2px;
+}
+</style>

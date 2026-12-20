@@ -5,6 +5,7 @@ import { defineTool } from '../tool';
 export const tool = defineTool({
   name: translate('tools.image-compression.title'),
   path: '/image-compression',
+  redirectFrom: ['/image-converter'],
   description: translate('tools.image-compression.description'),
   keywords: [
     'image',

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download, FileZip, ShieldCheck, Trash } from '@vicons/tabler';
+import { Download, FileZip, Refresh, ShieldCheck, Trash } from '@vicons/tabler';
 import { useMessage } from 'naive-ui';
 import {
   canvasToBlob,
@@ -13,6 +13,7 @@ import {
   isSupportedImageFile,
   loadImageFromBlob,
 } from '@/services/image/canvas';
+import { generateRandomId } from '@/utils/random';
 
 interface CleanImageItem {
   id: string;
@@ -24,6 +25,8 @@ interface CleanImageItem {
   outputUrl: string | null;
   outputBlob: Blob | null;
   outputMime: string;
+  status: 'processing' | 'done' | 'error';
+  errorMessage?: string;
 }
 
 const { t } = useI18n();
@@ -33,6 +36,8 @@ const outputFormat = ref<'image/png' | 'image/jpeg' | 'image/webp'>('image/png')
 const items = ref<CleanImageItem[]>([]);
 const isProcessing = ref(false);
 const isZipping = ref(false);
+let processGeneration = 0;
+let isUnmounted = false;
 
 const formatOptions = computed(() => [
   {
@@ -49,39 +54,62 @@ const formatOptions = computed(() => [
   },
 ]);
 
-const doneItems = computed(() => items.value.filter(i => i.outputBlob !== null));
+const doneItems = computed(() => items.value.filter((i): i is CleanImageItem & { outputBlob: Blob } => i.outputBlob !== null));
 
-function generateId(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+async function decodeFileForClean(file: File): Promise<Blob> {
+  const isHeic = /heic|heif/i.test(file.type) || /\.(?:heic|heif)$/i.test(file.name);
+  if (!isHeic) {
+    return file;
+  }
+  const { default: heic2any } = await import('heic2any');
+  const converted = await heic2any({ blob: file, toType: 'image/png', quality: 0.95 });
+  return Array.isArray(converted) ? converted[0] : converted;
 }
 
-async function cleanItem(item: CleanImageItem): Promise<void> {
-  const loaded = await loadImageFromBlob(item.file);
+async function cleanItem(item: CleanImageItem, generation: number): Promise<void> {
+  item.status = 'processing';
+  item.errorMessage = undefined;
   try {
-    const canvas = createCanvas(loaded.width, loaded.height);
-    const ctx = get2dContext(canvas);
-    if (outputFormat.value === 'image/jpeg') {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-    }
-    ctx.drawImage(loaded.img, 0, 0);
+    const sourceBlob = await decodeFileForClean(item.file);
+    const loaded = await loadImageFromBlob(sourceBlob);
+    try {
+      const canvas = createCanvas(loaded.width, loaded.height);
+      const ctx = get2dContext(canvas);
+      if (outputFormat.value === 'image/jpeg') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      ctx.drawImage(loaded.img, 0, 0, canvas.width, canvas.height);
 
-    const quality = outputFormat.value === 'image/png'
-      ? undefined
-      : 0.95;
-    const blob = await canvasToBlob(canvas, outputFormat.value, quality);
+      const quality = outputFormat.value === 'image/png'
+        ? undefined
+        : 0.95;
+      const blob = await canvasToBlob(canvas, outputFormat.value, quality);
 
-    if (item.outputUrl) {
-      URL.revokeObjectURL(item.outputUrl);
+      if (isUnmounted || generation !== processGeneration || !items.value.some(i => i.id === item.id)) {
+        return;
+      }
+
+      if (item.outputUrl) {
+        URL.revokeObjectURL(item.outputUrl);
+      }
+      item.width = canvas.width;
+      item.height = canvas.height;
+      item.outputBlob = blob;
+      item.outputUrl = URL.createObjectURL(blob);
+      item.outputMime = blob.type || outputFormat.value;
+      item.status = 'done';
     }
-    item.width = loaded.width;
-    item.height = loaded.height;
-    item.outputBlob = blob;
-    item.outputUrl = URL.createObjectURL(blob);
-    item.outputMime = blob.type || outputFormat.value;
+    finally {
+      loaded.revoke();
+    }
   }
-  finally {
-    loaded.revoke();
+  catch (err) {
+    if (isUnmounted || generation !== processGeneration) {
+      return;
+    }
+    item.status = 'error';
+    item.errorMessage = err instanceof Error ? err.message : t('tools.exif-cleaner.failed', 'Failed to strip metadata');
   }
 }
 
@@ -89,30 +117,39 @@ async function processAll(): Promise<void> {
   if (items.value.length === 0) {
     return;
   }
+  const generation = ++processGeneration;
   isProcessing.value = true;
   try {
-    for (const item of items.value) {
-      await cleanItem(item);
+    for (const item of [...items.value]) {
+      if (isUnmounted || generation !== processGeneration) {
+        break;
+      }
+      if (!items.value.some(i => i.id === item.id)) {
+        continue;
+      }
+      await cleanItem(item, generation);
     }
   }
-  catch (err) {
-    message.error(err instanceof Error
-      ? err.message
-      : 'Failed to strip metadata');
-  }
   finally {
-    isProcessing.value = false;
+    if (generation === processGeneration) {
+      isProcessing.value = false;
+    }
   }
 }
 
+async function retryItem(item: CleanImageItem): Promise<void> {
+  await cleanItem(item, processGeneration);
+}
+
 async function handleFilesUpload(files: File[]): Promise<void> {
-  const valid = files.filter(f => isSupportedImageFile(f));
+  const valid = files.filter(f => isSupportedImageFile(f, true));
   if (valid.length === 0) {
+    message.warning(t('tools.exif-cleaner.invalidFile', 'No supported image files selected'));
     return;
   }
   for (const file of valid) {
     items.value.push({
-      id: generateId(),
+      id: generateRandomId(),
       name: file.name,
       file,
       originalSize: file.size,
@@ -121,6 +158,7 @@ async function handleFilesUpload(files: File[]): Promise<void> {
       outputUrl: null,
       outputBlob: null,
       outputMime: outputFormat.value,
+      status: 'processing',
     });
   }
   await processAll();
@@ -138,11 +176,14 @@ async function downloadAllZip(): Promise<void> {
   try {
     await downloadZip(
       doneItems.value.map(item => ({
-        blob: item.outputBlob!,
+        blob: item.outputBlob,
         name: buildFilename(item),
       })),
       'exif-cleaned.zip',
     );
+  }
+  catch (err) {
+    message.error(err instanceof Error ? err.message : t('tools.exif-cleaner.failed', 'Failed to create ZIP'));
   }
   finally {
     isZipping.value = false;
@@ -161,21 +202,24 @@ function removeItem(id: string): void {
 }
 
 function clearAll(): void {
+  processGeneration++;
   for (const item of items.value) {
     if (item.outputUrl) {
       URL.revokeObjectURL(item.outputUrl);
     }
   }
   items.value = [];
+  isProcessing.value = false;
 }
 
 watch(outputFormat, () => {
   if (items.value.length > 0) {
-    processAll();
+    void processAll();
   }
 });
 
 onBeforeUnmount(() => {
+  isUnmounted = true;
   clearAll();
 });
 </script>
@@ -183,15 +227,19 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex flex-col gap-4">
     <c-card>
-      <div class="flex flex-wrap items-center justify-between gap-4">
-        <div class="min-w-260px flex-1">
-          <div class="mb-1 text-sm font-medium">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="min-w-220px flex-1">
+          <label for="exif-output-format" class="mb-1 block text-sm font-medium">
             {{ t('tools.exif-cleaner.outputFormat') }}
-          </div>
-          <n-select v-model:value="outputFormat" :options="formatOptions" />
+          </label>
+          <n-select
+            v-model:value="outputFormat"
+            :input-props="{ id: 'exif-output-format' }"
+            :options="formatOptions"
+          />
         </div>
         <div v-if="items.length > 0" class="flex flex-wrap gap-2">
-          <c-button
+          <n-button
             v-if="doneItems.length > 1"
             type="primary"
             :loading="isZipping"
@@ -202,13 +250,13 @@ onBeforeUnmount(() => {
               <n-icon :component="FileZip" />
             </template>
             {{ t('tools.exif-cleaner.downloadZip', { count: doneItems.length }) }}
-          </c-button>
-          <c-button type="error" secondary @click="clearAll">
+          </n-button>
+          <n-button type="error" secondary @click="clearAll">
             <template #icon>
               <n-icon :component="Trash" />
             </template>
             {{ t('tools.exif-cleaner.clear') }}
-          </c-button>
+          </n-button>
         </div>
       </div>
       <n-alert type="success" class="mt-3" :show-icon="false">
@@ -221,32 +269,41 @@ onBeforeUnmount(() => {
 
     <c-file-upload
       multiple
-      accept="image/*,.png,.jpg,.jpeg,.webp"
+      accept="image/*,.png,.jpg,.jpeg,.webp,.heic,.heif"
       :title="t('tools.exif-cleaner.dropTitle')"
       @files-upload="handleFilesUpload"
     />
 
     <div v-if="items.length > 0" class="grid grid-cols-1 gap-4 lg:grid-cols-3 sm:grid-cols-2">
       <n-card v-for="item in items" :key="item.id" size="small">
-        <div class="aspect-square flex items-center justify-center overflow-hidden rounded bg-gray-100 dark:bg-zinc-900">
+        <div class="aspect-square flex items-center justify-center overflow-hidden rounded bg-background p-1">
           <img
-            v-if="item.outputUrl"
+            v-if="item.status === 'done' && item.outputUrl"
             :src="item.outputUrl"
             class="max-h-full max-w-full object-contain"
             :alt="item.name"
           >
+          <div v-else-if="item.status === 'error'" class="flex flex-col items-center gap-2 p-3 text-center text-xs">
+            <span>{{ item.errorMessage }}</span>
+            <n-button size="small" secondary @click="retryItem(item)">
+              <template #icon>
+                <n-icon :component="Refresh" />
+              </template>
+              {{ t('tools.exif-cleaner.retry', 'Retry') }}
+            </n-button>
+          </div>
           <n-spin v-else size="medium" />
         </div>
         <div class="mt-2.5 flex flex-col gap-1">
           <div class="truncate text-xs font-medium" :title="item.name">
             {{ item.name }}
           </div>
-          <div v-if="item.outputBlob" class="text-xs opacity-75">
+          <div v-if="item.outputBlob" class="text-xs opacity-80">
             {{ item.width }}×{{ item.height }} · {{ formatBytes(item.originalSize) }} → {{ formatBytes(item.outputBlob.size) }}
           </div>
-          <div class="mt-1 flex items-center justify-between">
+          <div class="mt-1 flex items-center justify-between gap-2">
             <n-button
-              size="tiny"
+              size="small"
               secondary
               type="primary"
               :disabled="!item.outputBlob"
@@ -257,7 +314,13 @@ onBeforeUnmount(() => {
               </template>
               {{ t('tools.exif-cleaner.download') }}
             </n-button>
-            <n-button size="tiny" quaternary type="error" @click="removeItem(item.id)">
+            <n-button
+              size="small"
+              quaternary
+              type="error"
+              :aria-label="`${t('tools.exif-cleaner.clear')}: ${item.name}`"
+              @click="removeItem(item.id)"
+            >
               <template #icon>
                 <n-icon :component="Trash" />
               </template>

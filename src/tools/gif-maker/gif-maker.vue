@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, Download, Movie, Photo, PlayerPlay, Trash } from '@vicons/tabler';
+import { ArrowDown, ArrowUp, Download, Movie, Photo, PlayerPlay, Trash, X } from '@vicons/tabler';
 import { useMessage } from 'naive-ui';
 import {
   createCanvas,
@@ -11,6 +11,7 @@ import {
   isSupportedImageFile,
   loadImageFromBlob,
 } from '@/services/image/canvas';
+import { generateRandomId } from '@/utils/random';
 import { encodeCanvasesToGif } from './gif-encoder';
 
 interface FrameImageItem {
@@ -21,6 +22,9 @@ interface FrameImageItem {
   width: number;
   height: number;
 }
+
+const MAX_GIF_FRAMES = 300;
+const SEEK_TIMEOUT_MS = 5000;
 
 const { t } = useI18n();
 const message = useMessage();
@@ -49,9 +53,11 @@ const statusText = ref('');
 const gifUrl = ref<string | null>(null);
 const gifBlob = ref<Blob | null>(null);
 const gifMeta = ref<{ width: number; height: number; frames: number; size: number; filename: string } | null>(null);
+let activeAbortController: AbortController | null = null;
+let isUnmounted = false;
 
-function generateId(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+function cancelEncoding(): void {
+  activeAbortController?.abort();
 }
 
 function clearGifResult(): void {
@@ -65,11 +71,16 @@ function clearGifResult(): void {
 
 async function handleImagesUpload(files: File[]): Promise<void> {
   const valid = files.filter(f => isSupportedImageFile(f));
+  let failedCount = 0;
   for (const file of valid) {
     try {
       const loaded = await loadImageFromBlob(file);
+      if (isUnmounted) {
+        loaded.revoke();
+        return;
+      }
       imageItems.value.push({
-        id: generateId(),
+        id: generateRandomId(),
         name: file.name,
         file,
         url: loaded.url,
@@ -77,9 +88,12 @@ async function handleImagesUpload(files: File[]): Promise<void> {
         height: loaded.height,
       });
     }
-    catch (err) {
-      console.error(err);
+    catch {
+      failedCount++;
     }
+  }
+  if (failedCount > 0) {
+    message.warning(`${failedCount} image(s) failed to load`);
   }
 }
 
@@ -109,6 +123,8 @@ async function buildGifFromImages(): Promise<void> {
     message.warning(t('tools.gif-maker.needTwoImages'));
     return;
   }
+  const abortController = new AbortController();
+  activeAbortController = abortController;
   isEncoding.value = true;
   progressPercent.value = 0;
   statusText.value = t('tools.gif-maker.preparingFrames');
@@ -117,12 +133,16 @@ async function buildGifFromImages(): Promise<void> {
   const loadedImages: Awaited<ReturnType<typeof loadImageFromBlob>>[] = [];
   try {
     for (const item of imageItems.value) {
+      if (abortController.signal.aborted) {
+        return;
+      }
       loadedImages.push(await loadImageFromBlob(item.file));
     }
 
     const first = loadedImages[0];
-    const width = Math.max(64, imageWidth.value);
+    const width = Math.max(64, Number(imageWidth.value) || 480);
     const height = Math.max(64, Math.round((width * first.height) / first.width));
+    const delayMs = Math.max(20, Number(imageDelayMs.value) || 200);
 
     const frames = loadedImages.map((loaded) => {
       const canvas = createCanvas(width, height);
@@ -133,11 +153,19 @@ async function buildGifFromImages(): Promise<void> {
       return canvas;
     });
 
-    const blob = await encodeCanvasesToGif(frames, imageDelayMs.value, (cur, total) => {
-      progressPercent.value = Math.round((cur / total) * 100);
-      statusText.value = t('tools.gif-maker.encodingFrame', { current: cur, total });
+    const blob = await encodeCanvasesToGif(frames, {
+      delayMs,
+      signal: abortController.signal,
+      releaseFrames: true,
+      onProgress: (cur, total) => {
+        progressPercent.value = Math.round((cur / total) * 100);
+        statusText.value = t('tools.gif-maker.encodingFrame', { current: cur, total });
+      },
     });
 
+    if (isUnmounted || abortController.signal.aborted) {
+      return;
+    }
     gifBlob.value = blob;
     gifUrl.value = URL.createObjectURL(blob);
     gifMeta.value = {
@@ -150,14 +178,19 @@ async function buildGifFromImages(): Promise<void> {
     statusText.value = t('tools.gif-maker.completed');
   }
   catch (err) {
-    console.error(err);
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return;
+    }
     message.error(err instanceof Error
       ? err.message
       : 'GIF encoding failed');
   }
   finally {
     loadedImages.forEach(item => item.revoke());
-    isEncoding.value = false;
+    if (activeAbortController === abortController) {
+      activeAbortController = null;
+      isEncoding.value = false;
+    }
   }
 }
 
@@ -184,6 +217,10 @@ async function handleVideoUpload(file: File): Promise<void> {
       video.onloadedmetadata = () => resolve();
       video.onerror = () => reject(new Error('Failed to load video metadata'));
     });
+    if (isUnmounted) {
+      URL.revokeObjectURL(url);
+      return;
+    }
     videoFile.value = file;
     videoUrl.value = url;
     videoMeta.value = {
@@ -202,12 +239,55 @@ async function handleVideoUpload(file: File): Promise<void> {
       ? err.message
       : 'Invalid video file');
   }
+  finally {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+}
+
+function seekVideoFrame(video: HTMLVideoElement, targetTime: number, signal: AbortSignal): Promise<void> {
+  if (Math.abs(video.currentTime - targetTime) < 0.001) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      cleanup();
+      reject(new Error('Timed out while seeking video frame'));
+    }, SEEK_TIMEOUT_MS);
+
+    const onSeeked = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error('Failed to seek video frame'));
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(new DOMException('GIF encoding cancelled', 'AbortError'));
+    };
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      video.removeEventListener('seeked', onSeeked);
+      video.removeEventListener('error', onError);
+      signal.removeEventListener('abort', onAbort);
+    };
+
+    video.addEventListener('seeked', onSeeked, { once: true });
+    video.addEventListener('error', onError, { once: true });
+    signal.addEventListener('abort', onAbort, { once: true });
+    video.currentTime = targetTime;
+  });
 }
 
 async function buildGifFromVideo(): Promise<void> {
   if (!videoFile.value || !videoUrl.value || !videoMeta.value) {
     return;
   }
+  const abortController = new AbortController();
+  activeAbortController = abortController;
   isEncoding.value = true;
   progressPercent.value = 0;
   statusText.value = t('tools.gif-maker.capturingFrames');
@@ -218,29 +298,27 @@ async function buildGifFromVideo(): Promise<void> {
   video.playsInline = true;
   video.src = videoUrl.value;
 
+  const frames: HTMLCanvasElement[] = [];
   try {
     await new Promise<void>((resolve, reject) => {
       video.onloadeddata = () => resolve();
       video.onerror = () => reject(new Error('Failed to decode video'));
     });
 
-    const maxDuration = Math.max(0.5, videoMeta.value.duration - videoStart.value);
-    const clipDur = Math.min(videoDuration.value, maxDuration);
-    const count = Math.max(1, Math.round(clipDur * videoFps.value));
-    const width = Math.max(64, videoWidth.value);
+    const safeStart = Math.max(0, Number(videoStart.value) || 0);
+    const safeFps = Math.max(1, Math.min(30, Number(videoFps.value) || 10));
+    const maxDuration = Math.max(0.5, videoMeta.value.duration - safeStart);
+    const clipDur = Math.min(Math.max(0.5, Number(videoDuration.value) || 3), maxDuration);
+    const count = Math.min(MAX_GIF_FRAMES, Math.max(1, Math.round(clipDur * safeFps)));
+    const width = Math.max(64, Math.min(1200, Number(videoWidth.value) || 400));
     const height = Math.max(64, Math.round((width * videoMeta.value.height) / videoMeta.value.width));
 
-    const frames: HTMLCanvasElement[] = [];
     for (let i = 0; i < count; i++) {
-      const targetTime = Math.min(videoMeta.value.duration, videoStart.value + i / videoFps.value);
-      await new Promise<void>((resolve) => {
-        const onSeeked = () => {
-          video.removeEventListener('seeked', onSeeked);
-          resolve();
-        };
-        video.addEventListener('seeked', onSeeked);
-        video.currentTime = targetTime;
-      });
+      if (abortController.signal.aborted) {
+        return;
+      }
+      const targetTime = Math.min(videoMeta.value.duration, safeStart + i / safeFps);
+      await seekVideoFrame(video, targetTime, abortController.signal);
       const canvas = createCanvas(width, height);
       get2dContext(canvas).drawImage(video, 0, 0, width, height);
       frames.push(canvas);
@@ -249,11 +327,19 @@ async function buildGifFromVideo(): Promise<void> {
       statusText.value = t('tools.gif-maker.capturingFrame', { current: i + 1, total: count });
     }
 
-    const blob = await encodeCanvasesToGif(frames, Math.round(1000 / videoFps.value), (cur, total) => {
-      progressPercent.value = 50 + Math.round((cur / total) * 50);
-      statusText.value = t('tools.gif-maker.encodingFrame', { current: cur, total });
+    const blob = await encodeCanvasesToGif(frames, {
+      delayMs: Math.round(1000 / safeFps),
+      signal: abortController.signal,
+      releaseFrames: true,
+      onProgress: (cur, total) => {
+        progressPercent.value = 50 + Math.round((cur / total) * 50);
+        statusText.value = t('tools.gif-maker.encodingFrame', { current: cur, total });
+      },
     });
 
+    if (isUnmounted || abortController.signal.aborted) {
+      return;
+    }
     gifBlob.value = blob;
     gifUrl.value = URL.createObjectURL(blob);
     gifMeta.value = {
@@ -266,13 +352,25 @@ async function buildGifFromVideo(): Promise<void> {
     statusText.value = t('tools.gif-maker.completed');
   }
   catch (err) {
-    console.error(err);
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return;
+    }
     message.error(err instanceof Error
       ? err.message
       : 'Video to GIF conversion failed');
   }
   finally {
-    isEncoding.value = false;
+    for (const frame of frames) {
+      frame.width = 0;
+      frame.height = 0;
+    }
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    if (activeAbortController === abortController) {
+      activeAbortController = null;
+      isEncoding.value = false;
+    }
   }
 }
 
@@ -284,6 +382,8 @@ function downloadGif(): void {
 }
 
 onBeforeUnmount(() => {
+  isUnmounted = true;
+  cancelEncoding();
   clearImages();
   clearVideo();
   clearGifResult();
@@ -292,9 +392,23 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-col gap-4">
+    <c-file-upload
+      v-if="activeTab === 'images'"
+      multiple
+      accept="image/*,.png,.jpg,.jpeg,.webp,.gif"
+      :title="t('tools.gif-maker.dropImages')"
+      @files-upload="handleImagesUpload"
+    />
+    <c-file-upload
+      v-else
+      accept="video/*"
+      :title="t('tools.gif-maker.dropVideo')"
+      @file-upload="handleVideoUpload"
+    />
+
     <c-card>
       <n-tabs v-model:value="activeTab" type="line" animated>
-        <n-tab-pane name="images" :tab="t('tools.gif-maker.tabs.images')">
+        <n-tab-pane name="images">
           <template #tab>
             <div class="flex items-center gap-1.5">
               <n-icon :component="Photo" />
@@ -302,13 +416,6 @@ onBeforeUnmount(() => {
             </div>
           </template>
           <div class="mt-3 flex flex-col gap-4">
-            <c-file-upload
-              multiple
-              accept="image/*,.png,.jpg,.jpeg,.webp,.gif"
-              :title="t('tools.gif-maker.dropImages')"
-              @files-upload="handleImagesUpload"
-            />
-
             <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
               <div>
                 <div class="mb-1 text-sm">
@@ -331,14 +438,14 @@ onBeforeUnmount(() => {
             </div>
 
             <div v-if="imageItems.length > 0" class="flex flex-col gap-2">
-              <div class="text-xs opacity-75">
+              <div class="text-xs opacity-80">
                 {{ t('tools.gif-maker.frameOrderHint', { count: imageItems.length }) }}
               </div>
-              <div class="grid grid-cols-2 gap-3 md:grid-cols-6 sm:grid-cols-4">
+              <div class="grid grid-cols-2 gap-3 md:grid-cols-5 sm:grid-cols-3">
                 <div
                   v-for="(item, idx) in imageItems"
                   :key="item.id"
-                  class="flex flex-col gap-1.5 border border-gray-200 rounded-lg p-2 dark:border-zinc-700"
+                  class="flex flex-col gap-1.5 rounded-lg bg-background p-2"
                 >
                   <img :src="item.url" class="h-20 w-full rounded object-cover" :alt="item.name">
                   <div class="truncate text-xs" :title="item.name">
@@ -346,18 +453,36 @@ onBeforeUnmount(() => {
                   </div>
                   <div class="flex items-center justify-between">
                     <div class="flex gap-1">
-                      <n-button size="tiny" quaternary :disabled="idx === 0" @click="moveImage(idx, -1)">
+                      <n-button
+                        size="small"
+                        quaternary
+                        :disabled="idx === 0"
+                        :aria-label="`Move up ${item.name}`"
+                        @click="moveImage(idx, -1)"
+                      >
                         <template #icon>
                           <n-icon :component="ArrowUp" />
                         </template>
                       </n-button>
-                      <n-button size="tiny" quaternary :disabled="idx === imageItems.length - 1" @click="moveImage(idx, 1)">
+                      <n-button
+                        size="small"
+                        quaternary
+                        :disabled="idx === imageItems.length - 1"
+                        :aria-label="`Move down ${item.name}`"
+                        @click="moveImage(idx, 1)"
+                      >
                         <template #icon>
                           <n-icon :component="ArrowDown" />
                         </template>
                       </n-button>
                     </div>
-                    <n-button size="tiny" quaternary type="error" @click="removeImage(idx)">
+                    <n-button
+                      size="small"
+                      quaternary
+                      type="error"
+                      :aria-label="`Remove ${item.name}`"
+                      @click="removeImage(idx)"
+                    >
                       <template #icon>
                         <n-icon :component="Trash" />
                       </template>
@@ -368,23 +493,29 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="flex flex-wrap gap-2">
-              <c-button type="primary" :loading="isEncoding" :disabled="imageItems.length < 2" @click="buildGifFromImages">
+              <n-button type="primary" :loading="isEncoding" :disabled="imageItems.length < 2" @click="buildGifFromImages">
                 <template #icon>
                   <n-icon :component="PlayerPlay" />
                 </template>
                 {{ t('tools.gif-maker.createGif') }}
-              </c-button>
-              <c-button v-if="imageItems.length > 0" type="error" secondary :disabled="isEncoding" @click="clearImages">
+              </n-button>
+              <n-button v-if="isEncoding" secondary @click="cancelEncoding">
+                <template #icon>
+                  <n-icon :component="X" />
+                </template>
+                Cancel
+              </n-button>
+              <n-button v-if="imageItems.length > 0" type="error" secondary :disabled="isEncoding" @click="clearImages">
                 <template #icon>
                   <n-icon :component="Trash" />
                 </template>
                 {{ t('tools.gif-maker.clear') }}
-              </c-button>
+              </n-button>
             </div>
           </div>
         </n-tab-pane>
 
-        <n-tab-pane name="video" :tab="t('tools.gif-maker.tabs.video')">
+        <n-tab-pane name="video">
           <template #tab>
             <div class="flex items-center gap-1.5">
               <n-icon :component="Movie" />
@@ -396,13 +527,14 @@ onBeforeUnmount(() => {
               {{ t('tools.gif-maker.videoHint') }}
             </n-alert>
 
-            <c-file-upload
-              accept="video/*"
-              :title="t('tools.gif-maker.dropVideo')"
-              @file-upload="handleVideoUpload"
-            />
-
-            <div v-if="videoFile && videoMeta" class="flex flex-col gap-4">
+            <div v-if="videoFile && videoMeta && videoUrl" class="flex flex-col gap-4">
+              <video
+                :src="videoUrl"
+                controls
+                muted
+                playsinline
+                class="mx-auto max-h-280px max-w-full rounded-lg bg-black"
+              />
               <div class="text-sm font-medium">
                 {{ videoFile.name }} ({{ videoMeta.width }}×{{ videoMeta.height }}, {{ videoMeta.duration.toFixed(1) }}s)
               </div>
@@ -435,18 +567,24 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="flex flex-wrap gap-2">
-                <c-button type="primary" :loading="isEncoding" @click="buildGifFromVideo">
+                <n-button type="primary" :loading="isEncoding" @click="buildGifFromVideo">
                   <template #icon>
                     <n-icon :component="PlayerPlay" />
                   </template>
                   {{ t('tools.gif-maker.convertVideo') }}
-                </c-button>
-                <c-button type="error" secondary :disabled="isEncoding" @click="clearVideo">
+                </n-button>
+                <n-button v-if="isEncoding" secondary @click="cancelEncoding">
+                  <template #icon>
+                    <n-icon :component="X" />
+                  </template>
+                  Cancel
+                </n-button>
+                <n-button type="error" secondary :disabled="isEncoding" @click="clearVideo">
                   <template #icon>
                     <n-icon :component="Trash" />
                   </template>
                   {{ t('tools.gif-maker.clear') }}
-                </c-button>
+                </n-button>
               </div>
             </div>
           </div>
@@ -455,7 +593,7 @@ onBeforeUnmount(() => {
     </c-card>
 
     <c-card v-if="isEncoding || gifUrl">
-      <div v-if="isEncoding" class="flex flex-col gap-2">
+      <div v-if="isEncoding" class="flex flex-col gap-2" aria-live="polite">
         <n-progress type="line" :percentage="progressPercent" indicator-placement="inside" processing />
         <div class="text-xs opacity-80">
           {{ statusText }}
@@ -463,16 +601,16 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="gifUrl && gifMeta" class="flex flex-col items-center gap-3">
-        <img :src="gifUrl" class="max-h-420px border border-gray-200 rounded-lg dark:border-zinc-700" alt="Generated GIF">
+        <img :src="gifUrl" class="max-h-420px rounded-lg" :alt="gifMeta.filename">
         <div class="text-xs opacity-80">
           {{ gifMeta.width }}×{{ gifMeta.height }} · {{ gifMeta.frames }} {{ t('tools.gif-maker.framesLabel') }} · {{ formatBytes(gifMeta.size) }}
         </div>
-        <c-button type="primary" @click="downloadGif">
+        <n-button type="primary" @click="downloadGif">
           <template #icon>
             <n-icon :component="Download" />
           </template>
           {{ t('tools.gif-maker.downloadGif') }}
-        </c-button>
+        </n-button>
       </div>
     </c-card>
   </div>

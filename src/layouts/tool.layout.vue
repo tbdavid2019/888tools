@@ -73,10 +73,30 @@ const i18nKey = computed<string>(() => route.path.trim().replace(/\//g, ''));
 const toolTitle = computed<string>(() => t(`tools.${i18nKey.value}.title`, String(route.meta.name)));
 const toolDescription = computed<string>(() => t(`tools.${i18nKey.value}.description`, String(route.meta.description)));
 const isZh = computed(() => locale.value.startsWith('zh'));
-const recommendedTools = computed(() => [...toolStore.tools]
-  .filter(tool => normalizePath(tool.path) !== normalizePath(route.path))
-  .sort(() => Math.random() - 0.5)
-  .slice(0, 4));
+
+function hashSeed(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+// Deterministic per-route recommendation order so re-renders never jitter the cards.
+const recommendedTools = computed(() => {
+  const current = normalizePath(route.path);
+  let seed = hashSeed(current);
+  const candidates = toolStore.tools.filter(tool => normalizePath(tool.path) !== current);
+  return candidates
+    .map((tool) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return { tool, score: seed };
+    })
+    .sort((a, b) => a.score - b.score)
+    .slice(0, 4)
+    .map(entry => entry.tool);
+});
 
 const contentMaxWidth = computed(() => '1180px');
 const contentFlexBasis = computed(() => '520px');
@@ -86,10 +106,15 @@ const contentFlexBasis = computed(() => '520px');
   <BaseLayout>
     <div class="tool-layout">
       <div class="tool-header" :class="{ 'glass-effect': styleStore.isBingWallpaperEnabled }">
-        <div flex flex-nowrap items-center justify-between>
-          <n-h1>
-            {{ toolTitle }}
-          </n-h1>
+        <div flex flex-nowrap items-center justify-between gap-12px>
+          <div class="min-w-0">
+            <n-h1>
+              {{ toolTitle }}
+            </n-h1>
+            <p v-if="toolDescription" class="tool-header-description">
+              {{ toolDescription }}
+            </p>
+          </div>
 
           <div>
             <FavoriteButton :tool="{ name: route.meta.name, path: route.path } as Tool" />
@@ -184,6 +209,13 @@ const contentFlexBasis = computed(() => '520px');
       margin: 0;
       line-height: 1.25;
       color: v-bind('activePalette.heading');
+    }
+
+    .tool-header-description {
+      margin: 6px 0 0;
+      font-size: var(--type-body);
+      line-height: 1.5;
+      color: v-bind('activePalette.textMuted');
     }
   }
 }

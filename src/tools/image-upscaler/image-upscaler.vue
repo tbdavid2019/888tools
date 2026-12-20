@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ArrowsMaximize, Download, Trash, Wand } from '@vicons/tabler';
+import { Download, Trash, Wand } from '@vicons/tabler';
 import { useMessage } from 'naive-ui';
+import ImageCompareSlider from '@/components/ImageCompareSlider.vue';
 import { upscaleImage2x } from '@/services/image/ai';
 import {
   canvasToBlob,
   downloadBlob,
   formatBytes,
   getBaseName,
+  isSupportedImageFile,
   loadImageFromBlob,
 } from '@/services/image/canvas';
 
@@ -24,6 +26,8 @@ const isProcessing = ref(false);
 const progressPercent = ref(0);
 const statusText = ref('');
 const comparePos = ref(50);
+let upscaleGeneration = 0;
+let isUnmounted = false;
 
 const isLargeInput = computed(() =>
   originalDims.value !== null && Math.max(originalDims.value.width, originalDims.value.height) > 1024,
@@ -39,6 +43,7 @@ function clearOutputs(): void {
 }
 
 function clearAll(): void {
+  upscaleGeneration++;
   if (originalUrl.value) {
     URL.revokeObjectURL(originalUrl.value);
     originalUrl.value = null;
@@ -48,12 +53,22 @@ function clearAll(): void {
   originalDims.value = null;
   progressPercent.value = 0;
   statusText.value = '';
+  isProcessing.value = false;
 }
 
 async function handleFileUpload(file: File): Promise<void> {
+  if (!isSupportedImageFile(file)) {
+    message.warning(t('tools.image-upscaler.decodeError'));
+    return;
+  }
   clearAll();
+  const generation = upscaleGeneration;
   try {
     const loaded = await loadImageFromBlob(file);
+    if (isUnmounted || generation !== upscaleGeneration) {
+      loaded.revoke();
+      return;
+    }
     sourceFile.value = file;
     originalUrl.value = loaded.url;
     originalDims.value = {
@@ -73,13 +88,18 @@ async function runUpscale(): Promise<void> {
   if (!sourceFile.value || isProcessing.value) {
     return;
   }
+  const activeFile = sourceFile.value;
+  const generation = ++upscaleGeneration;
   isProcessing.value = true;
   progressPercent.value = 0;
   statusText.value = t('tools.image-upscaler.loadingRuntime');
   clearOutputs();
 
   try {
-    const canvas = await upscaleImage2x(sourceFile.value, (update) => {
+    const canvas = await upscaleImage2x(activeFile, (update) => {
+      if (isUnmounted || generation !== upscaleGeneration) {
+        return;
+      }
       if (update.stage === 'loading-runtime') {
         statusText.value = t('tools.image-upscaler.loadingRuntime');
       }
@@ -96,6 +116,9 @@ async function runUpscale(): Promise<void> {
     });
 
     const blob = await canvasToBlob(canvas, 'image/png');
+    if (isUnmounted || generation !== upscaleGeneration) {
+      return;
+    }
     upscaledBlob.value = blob;
     upscaledUrl.value = URL.createObjectURL(blob);
     upscaledDims.value = {
@@ -106,7 +129,9 @@ async function runUpscale(): Promise<void> {
     statusText.value = t('tools.image-upscaler.completed');
   }
   catch (err) {
-    console.error('Upscale failed:', err);
+    if (isUnmounted || generation !== upscaleGeneration) {
+      return;
+    }
     const msg = err instanceof Error
       ? err.message
       : String(err);
@@ -114,7 +139,9 @@ async function runUpscale(): Promise<void> {
     message.error(msg);
   }
   finally {
-    isProcessing.value = false;
+    if (generation === upscaleGeneration) {
+      isProcessing.value = false;
+    }
   }
 }
 
@@ -125,19 +152,8 @@ function downloadResult(): void {
   downloadBlob(upscaledBlob.value, `${getBaseName(sourceFile.value.name)}-2x.png`);
 }
 
-function updateCompareFromClientX(clientX: number, target: EventTarget | null): void {
-  if (!(target instanceof HTMLElement)) {
-    return;
-  }
-  const rect = target.getBoundingClientRect();
-  if (rect.width <= 0) {
-    return;
-  }
-  const pos = ((clientX - rect.left) / rect.width) * 100;
-  comparePos.value = Math.max(0, Math.min(100, pos));
-}
-
 onBeforeUnmount(() => {
+  isUnmounted = true;
   clearAll();
 });
 </script>
@@ -160,7 +176,7 @@ onBeforeUnmount(() => {
           <div class="font-medium">
             {{ sourceFile.name }}
           </div>
-          <div class="text-xs opacity-75">
+          <div class="text-xs opacity-80">
             {{ originalDims.width }}×{{ originalDims.height }} ({{ formatBytes(originalDims.size) }})
             <template v-if="upscaledDims">
               → {{ upscaledDims.width }}×{{ upscaledDims.height }} ({{ formatBytes(upscaledDims.size) }})
@@ -168,24 +184,24 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="flex flex-wrap gap-2">
-          <c-button type="primary" :loading="isProcessing" @click="runUpscale">
+          <n-button type="primary" :loading="isProcessing" @click="runUpscale">
             <template #icon>
               <n-icon :component="Wand" />
             </template>
             {{ t('tools.image-upscaler.upscaleBtn') }}
-          </c-button>
-          <c-button v-if="upscaledBlob" type="success" @click="downloadResult">
+          </n-button>
+          <n-button v-if="upscaledBlob" type="success" @click="downloadResult">
             <template #icon>
               <n-icon :component="Download" />
             </template>
             {{ t('tools.image-upscaler.download') }}
-          </c-button>
-          <c-button type="error" secondary :disabled="isProcessing" @click="clearAll">
+          </n-button>
+          <n-button type="error" secondary @click="clearAll">
             <template #icon>
               <n-icon :component="Trash" />
             </template>
             {{ t('tools.image-upscaler.clear') }}
-          </c-button>
+          </n-button>
         </div>
       </div>
 
@@ -193,7 +209,7 @@ onBeforeUnmount(() => {
         {{ t('tools.image-upscaler.largeWarning') }}
       </n-alert>
 
-      <div v-if="isProcessing || statusText" class="mt-3">
+      <div v-if="isProcessing || statusText" class="mt-3" aria-live="polite">
         <n-progress
           v-if="isProcessing"
           type="line"
@@ -207,111 +223,25 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="originalUrl" class="mt-4">
-        <div
+        <ImageCompareSlider
           v-if="upscaledUrl"
-          class="compare-container"
-          @mousedown="updateCompareFromClientX($event.clientX, $event.currentTarget)"
-          @mousemove="e => { if (e.buttons === 1) updateCompareFromClientX(e.clientX, e.currentTarget); }"
-          @touchmove.prevent="e => { if (e.touches[0]) updateCompareFromClientX(e.touches[0].clientX, e.currentTarget); }"
-        >
-          <img :src="originalUrl" class="compare-img" alt="Original">
-          <img
-            :src="upscaledUrl"
-            class="compare-img compare-overlay"
-            :style="{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }"
-            alt="Upscaled 2x"
-          >
-          <div class="slider-handle" :style="{ left: `${comparePos}%` }">
-            <div class="slider-button">
-              <n-icon :component="ArrowsMaximize" />
-            </div>
-          </div>
-          <span class="compare-badge left">2× AI</span>
-          <span class="compare-badge right">1×</span>
-        </div>
+          v-model="comparePos"
+          :before-src="upscaledUrl"
+          :after-src="originalUrl"
+          before-label="2× AI"
+          after-label="1×"
+          :before-alt="t('tools.image-upscaler.title')"
+          :after-alt="sourceFile.name"
+          :aria-label="t('tools.image-upscaler.title')"
+        />
 
         <img
           v-else
           :src="originalUrl"
-          class="mx-auto max-h-420px border border-gray-200 rounded-lg object-contain dark:border-zinc-700"
-          alt="Preview"
+          class="mx-auto max-h-420px rounded-lg object-contain"
+          :alt="sourceFile.name"
         >
       </div>
     </c-card>
   </div>
 </template>
-
-<style scoped>
-.compare-container {
-  position: relative;
-  width: 100%;
-  max-height: 520px;
-  border-radius: 8px;
-  overflow: hidden;
-  cursor: col-resize;
-  user-select: none;
-  border: 1px solid var(--n-border-color);
-  background: #11182710;
-}
-
-.compare-img {
-  display: block;
-  width: 100%;
-  max-height: 520px;
-  object-fit: contain;
-  pointer-events: none;
-}
-
-.compare-overlay {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.slider-handle {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: #fff;
-  box-shadow: 0 0 4px rgba(0, 0, 0, 0.5);
-  transform: translateX(-1px);
-  pointer-events: none;
-}
-
-.slider-button {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 30px;
-  height: 30px;
-  border-radius: 9999px;
-  background: #fff;
-  color: #111827;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-}
-
-.compare-badge {
-  position: absolute;
-  bottom: 10px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.6);
-  pointer-events: none;
-}
-
-.compare-badge.left {
-  left: 10px;
-}
-
-.compare-badge.right {
-  right: 10px;
-}
-</style>

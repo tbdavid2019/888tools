@@ -30,8 +30,8 @@ const pageTitle = computed(() => {
 const pageDescription = computed(() => {
   const isZh = locale.value.startsWith('zh');
   return isZh
-    ? '888 TOOL - 整合文字處理、影音剪輯、格式轉換、生活密碼與日常辦公的綜合工具箱，無廣告、安全隱私、完全在瀏覽器端運行。'
-    : '888 TOOL - A comprehensive toolkit for text processing, media editing, format conversion, and daily work utilities. Ad-free, secure, and runs entirely in the browser.';
+    ? '888 TOOL - 整合文字處理、影音剪輯、格式轉換、生活密碼與日常辦公的綜合工具箱，無廣告、注重隱私，核心工具於瀏覽器端運行（部分 AI 工具需下載開源模型）。'
+    : '888 TOOL - A comprehensive toolkit for text processing, media editing, format conversion, and daily work utilities. Ad-free and privacy-focused; core tools run locally in your browser (some AI tools download open-source models).';
 });
 
 useHead(computed(() => ({
@@ -81,6 +81,9 @@ function onUpdateFavoriteTools() {
 
 <template>
   <div class="home-page-container">
+    <h1 class="sr-only">
+      888 TOOL
+    </h1>
     <div v-if="config.showBanner" class="grid grid-cols-1 gap-14px lg:grid-cols-3 md:grid-cols-3 sm:grid-cols-2 xl:grid-cols-4">
       <ColoredCard :title="$t('home.follow.title')" :icon="IconHeart">
         {{ $t('home.follow.p1') }}
@@ -98,12 +101,12 @@ function onUpdateFavoriteTools() {
     <transition name="height">
       <div v-if="toolStore.favoriteTools.length > 0">
         <div class="section-header">
-          <h3 class="section-title">
+          <h2 class="section-title">
             <span>{{ $t('home.categories.favoriteTools') }}</span>
             <c-tooltip :tooltip="$t('home.categories.favoritesDndToolTip')">
               <n-icon :component="IconDragDrop" size="18" />
             </c-tooltip>
-          </h3>
+          </h2>
         </div>
         <Draggable
           :list="favoriteTools"
@@ -123,13 +126,13 @@ function onUpdateFavoriteTools() {
     <transition name="height">
       <div v-if="toolStore.recentTools.length > 0">
         <div class="section-header">
-          <h3 class="section-title">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4.5 w-4.5 text-primary inline-block shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <h2 class="section-title">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4.5 w-4.5 text-primary inline-block shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
             <span>{{ locale.startsWith('zh') ? '最近使用的工具' : 'Recently Used Tools' }}</span>
-          </h3>
-          <button class="clear-recent-btn" @click="toolStore.clearRecentTools">
+          </h2>
+          <button type="button" class="clear-recent-btn" @click="toolStore.clearRecentTools">
             {{ locale.startsWith('zh') ? '清空紀錄' : 'Clear' }}
           </button>
         </div>
@@ -141,9 +144,9 @@ function onUpdateFavoriteTools() {
 
     <div v-if="toolStore.newTools.length > 0">
       <div class="section-header">
-        <h3 class="section-title">
+        <h2 class="section-title">
           <span>{{ t('home.categories.newestTools') }}</span>
-        </h3>
+        </h2>
       </div>
       <div class="grid grid-cols-1 gap-14px lg:grid-cols-3 md:grid-cols-3 sm:grid-cols-2 xl:grid-cols-4">
         <ToolCard v-for="tool in toolStore.newTools" :key="tool.name" :tool="tool" />
@@ -152,9 +155,9 @@ function onUpdateFavoriteTools() {
 
     <div>
       <div class="section-header">
-        <h3 class="section-title">
+        <h2 class="section-title">
           <span>{{ $t('home.categories.allTools') }}</span>
-        </h3>
+        </h2>
       </div>
       <div class="grid grid-cols-1 gap-14px lg:grid-cols-3 md:grid-cols-3 sm:grid-cols-2 xl:grid-cols-4">
         <ToolCard v-for="tool in toolStore.tools" :key="tool.name" :tool="tool" />
@@ -250,6 +253,17 @@ function onUpdateFavoriteTools() {
 
   &:active {
     transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .height-enter-active,
+  .height-leave-active,
+  .section-title,
+  .clear-recent-btn,
+  .ghost-favorites-draggable {
+    transition: none;
+    animation: none;
   }
 }
 </style>

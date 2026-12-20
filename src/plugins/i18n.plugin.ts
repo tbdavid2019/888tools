@@ -6,7 +6,10 @@ import { createI18n } from 'vue-i18n';
 const i18n = createI18n({
   legacy: false,
   locale: 'zh-TW',
-  fallbackLocale: 'zh-TW',
+  fallbackLocale: {
+    'zh-TW': ['en'],
+    default: ['en', 'zh-TW'],
+  },
   messages,
 });
 

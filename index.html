@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-TW">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/888-tool-icon.svg" />
@@ -8,11 +8,11 @@
     <meta itemprop="name" content="888 TOOL" />
     <meta
       name="description"
-      content="888 TOOL - 整合文字處理、影音剪輯、格式轉換、生活密碼與日常辦公的綜合工具箱，無廣告、安全隱私、完全在瀏覽器端運行。"
+      content="888 TOOL - 整合文字處理、影音剪輯、格式轉換、生活密碼與日常辦公的綜合工具箱，無廣告、注重隱私，核心工具於瀏覽器端運行（部分 AI 工具需下載開源模型）。"
     />
     <meta
       itemprop="description"
-      content="888 TOOL - 整合文字處理、影音剪輯、格式轉換、生活密碼與日常辦公的綜合工具箱，無廣告、安全隱私、完全在瀏覽器端運行。"
+      content="888 TOOL - 整合文字處理、影音剪輯、格式轉換、生活密碼與日常辦公的綜合工具箱，無廣告、注重隱私，核心工具於瀏覽器端運行（部分 AI 工具需下載開源模型）。"
     />
     <link rel="author" href="humans.txt" />
     <link rel="canonical" href="__SITE_ORIGIN__" />
@@ -34,18 +34,16 @@
     <meta property="og:title" content="888 TOOL" />
     <meta
       property="og:description"
-      content="888 TOOL - 整合文字處理、影音剪輯、格式轉換、生活密碼與日常辦公的綜合工具箱，無廣告、安全隱私、完全在瀏覽器端運行。"
+      content="888 TOOL - 整合文字處理、影音剪輯、格式轉換、生活密碼與日常辦公的綜合工具箱，無廣告、注重隱私，核心工具於瀏覽器端運行（部分 AI 工具需下載開源模型）。"
     />
     <meta property="og:image" content="banner.png?v=3" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:site" content="@ittoolsdottech" />
-    <meta name="twitter:creator" content="@cthmsst" />
 
     <meta name="twitter:title" content="888 TOOL" />
     <meta
       name="twitter:description"
-      content="888 TOOL - 整合文字處理、影音剪輯、格式轉換、生活密碼與日常辦公的綜合工具箱，無廣告、安全隱私、完全在瀏覽器端運行。"
+      content="888 TOOL - 整合文字處理、影音剪輯、格式轉換、生活密碼與日常辦公的綜合工具箱，無廣告、注重隱私，核心工具於瀏覽器端運行（部分 AI 工具需下載開源模型）。"
     />
     <meta name="twitter:image" content="banner.png?v=3" />
     <meta name="twitter:image:alt" content="888 TOOL" />
@@ -120,25 +118,57 @@
     <script>
       (function () {
         var isReloading = false;
+        var RECOVER_KEY = '888tools:auto-recover-ts';
+        var RECOVER_WINDOW_MS = 60000;
+
+        function canAutoRecover() {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            return false;
+          }
+          try {
+            var last = Number(window.sessionStorage.getItem(RECOVER_KEY) || '0');
+            if (last && Date.now() - last < RECOVER_WINDOW_MS) {
+              return false;
+            }
+            window.sessionStorage.setItem(RECOVER_KEY, String(Date.now()));
+            return true;
+          } catch (e) {
+            return false;
+          }
+        }
+
+        function deleteAppCaches() {
+          if (!window.caches) {
+            return Promise.resolve();
+          }
+          return caches.keys().then(function (names) {
+            return Promise.all(
+              names
+                .filter(function (name) {
+                  return name.indexOf('workbox-') === 0;
+                })
+                .map(function (name) {
+                  return caches.delete(name);
+                })
+            );
+          }).catch(function () {});
+        }
+
         function autoRecover() {
-          if (isReloading) return;
+          if (isReloading || !canAutoRecover()) return;
           isReloading = true;
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.getRegistrations().then(function (regs) {
-              for (var i = 0; i < regs.length; i++) regs[i].unregister();
-              if (window.caches) {
-                caches.keys().then(function (names) {
-                  for (var j = 0; j < names.length; j++) caches.delete(names[j]);
-                  window.location.reload(true);
-                });
-              } else {
-                window.location.reload(true);
-              }
+              return Promise.all(regs.map(function (reg) { return reg.unregister(); }));
+            }).then(deleteAppCaches).then(function () {
+              window.location.reload();
             }).catch(function () {
-              window.location.reload(true);
+              window.location.reload();
             });
           } else {
-            window.location.reload(true);
+            deleteAppCaches().then(function () {
+              window.location.reload();
+            });
           }
         }
 
@@ -155,7 +185,6 @@
         });
       })();
     </script>
-    <script defer src="https://flow.aiurl.tw/script.js?siteId=68e118f6-de08-440c-9220-eb1e5c4334d5"></script>
   </head>
   <body>
     <div id="app"></div>

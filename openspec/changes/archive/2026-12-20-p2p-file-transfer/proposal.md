@@ -6,16 +6,16 @@ Users often need a secure, fast, and unconstrained way to transfer files (especi
 
 - Add a new "P2P File Transfer" tool to the `network` category.
 - Introduce `peerjs` as a dependency for simplified WebRTC signaling.
-- Implement UI for choosing connection modes (PeerJS or manual signaling).
-- Implement UI for role selection (Sender or Receiver).
-- Implement file chunking (Blob.slice) for sending large files reliably.
+- Implement UI for PeerJS connection setup (peer ID entry and shareable `?connect=<peerId>` auto-connect link). Manual copy-paste SDP/ICE signaling was deferred and is not part of the shipped implementation.
+- Implement device-name handshake and receiver accept/decline consent flow before transfer.
+- Implement file chunking (`Blob.slice()` at 16 KB chunks) with `bufferedAmount` backpressure control (64 KB threshold).
 - Implement progress tracking for both sending and sending/receiving.
 - Implement file reassembly and automatic download on the receiver side.
 
 ## Capabilities
 
 ### New Capabilities
-- `p2p-file-transfer`: Direct point-to-point file transfer using WebRTC data channels, supporting both automated (PeerJS) and manual signaling.
+- `p2p-file-transfer`: Direct point-to-point file transfer using WebRTC data channels with automated PeerJS signaling.
 
 ### Modified Capabilities
 
