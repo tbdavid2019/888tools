@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## Version 2026.12.23
+
+### Features
+- **888 套件跨站聯動 (`src/plugins/suite-bridge.plugin.ts`)**：
+  - 支援 `?embed=1&origin=wiki` 內嵌模式，透過嚴格同源 `postMessage`（`888tools:input` / `888tools:result`）接收 `888wiki` 編輯器選取文字並提供「**↩ 回填至 888wiki**」浮動按鈕。
+  - 獨立開啟時自動掛載 **⊞ 888 套件切換器（App Switcher）**。
+
 ## Version 2026.12.20
 
 ### Bug Fixes & Hardening (Impeccable + EGM Audit Remediation)
