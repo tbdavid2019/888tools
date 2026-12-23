@@ -13,6 +13,7 @@ export const SUITE_APPS = [
   { id: 'tools', name: '888tools', url: 'https://tool.david888.com', badge: 'T' },
   { id: '2fa', name: '8882fa', url: 'https://2fa.david888.com', badge: '2' },
   { id: 'passwd', name: '888PassWD', url: 'https://pass.david888.com', badge: 'P' },
+  { id: 'box', name: '888box', url: 'https://box.david888.com', badge: 'B' },
 ] as const;
 
 export function isAllowedWikiOrigin(origin: string): boolean {

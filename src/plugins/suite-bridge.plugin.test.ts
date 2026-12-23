@@ -11,6 +11,6 @@ describe('888tools suite-bridge plugin', () => {
     expect(isWikiEmbedMode('?embed=1&origin=wiki')).toBe(true);
     expect(isWikiEmbedMode('?embed=1')).toBe(false);
     expect(isWikiEmbedMode('')).toBe(false);
-    expect(SUITE_APPS).toHaveLength(6);
+    expect(SUITE_APPS).toHaveLength(7);
   });
 });
