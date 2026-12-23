@@ -249,6 +249,7 @@ import { computed, inject, ref, watch, onMounted, onUnmounted } from 'vue';
 import { routeLocationKey, routerKey } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { onKeyStroke, useFullscreen, useIntervalFn, useLocalStorage, useNow } from '@vueuse/core';
+import NumberFlow, { NumberFlowGroup } from '@number-flow/vue';
 import FlipCard from './FlipCard.vue';
 import ClockStyles from './ClockStyles.vue';
 import { useStyleStore } from '@/stores/style.store';
@@ -868,7 +869,25 @@ defineExpose({
     </div>
 
     <div v-if="mode === 'digital'" class="digital">
-      <div class="digital-time">{{ timeText }}</div>
+      <NumberFlowGroup>
+        <div class="digital-time" :aria-label="timeText">
+          <NumberFlow
+            :value="use12HourFormat ? parts.hours12 : parts.hours"
+            :format="{ minimumIntegerDigits: 2 }"
+            :trend="1"
+          /><span>:</span><NumberFlow
+            :value="parts.minutes"
+            :format="{ minimumIntegerDigits: 2 }"
+            :digits="{ 1: { max: 5 } }"
+            :trend="1"
+          /><template v-if="showSeconds"><span>:</span><NumberFlow
+            :value="parts.seconds"
+            :format="{ minimumIntegerDigits: 2 }"
+            :digits="{ 1: { max: 5 } }"
+            :trend="1"
+          /></template><span v-if="use12HourFormat" class="ml-3 text-[0.38em] align-middle opacity-80">{{ parts.period }}</span>
+        </div>
+      </NumberFlowGroup>
     </div>
 
     <div v-else-if="mode === 'analog'" class="analog">

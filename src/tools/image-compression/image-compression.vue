@@ -2,6 +2,7 @@
 import { Download, FileZip, Photo, Trash } from '@vicons/tabler';
 import { watchDebounced } from '@vueuse/core';
 import { useMessage } from 'naive-ui';
+import NumberFlow from '@number-flow/vue';
 import ImageCompareSlider from '@/components/ImageCompareSlider.vue';
 import {
   canvasToBlob,
@@ -468,7 +469,11 @@ onBeforeUnmount(() => {
               </span>
               <span v-if="selectedItem.status === 'done'">
                 {{ formatBytes(selectedItem.originalSize) }} → {{ formatBytes(selectedItem.compressedSize) }}
-                ({{ Number(reductionPercent(selectedItem)) >= 0 ? `-${reductionPercent(selectedItem)}%` : `+${Math.abs(Number(reductionPercent(selectedItem)))}%` }})
+                (<NumberFlow
+                  :value="-Number(reductionPercent(selectedItem))"
+                  :format="{ minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'always' }"
+                  suffix="%"
+                />)
               </span>
             </div>
           </c-card>
@@ -504,7 +509,11 @@ onBeforeUnmount(() => {
                     class="ml-1 font-semibold"
                     :style="{ color: item.compressedSize <= item.originalSize ? savedColor : grewColor }"
                   >
-                    ({{ Number(reductionPercent(item)) >= 0 ? `-${reductionPercent(item)}%` : `+${Math.abs(Number(reductionPercent(item)))}%` }})
+                    (<NumberFlow
+                      :value="-Number(reductionPercent(item))"
+                      :format="{ minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'always' }"
+                      suffix="%"
+                    />)
                   </span>
                 </template>
                 <template v-else-if="item.status === 'processing'">

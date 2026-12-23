@@ -66,6 +66,7 @@
     "@imgly/background-removal": "^1.7.0",
     "@it-tools/bip39": "^0.0.4",
     "@it-tools/oggen": "^1.3.0",
+    "@number-flow/vue": "^0.5.2",
     "@pdf-lib/fontkit": "^1.1.1",
     "@regexper/render": "^1.0.0",
     "@sindresorhus/slugify": "^4.0.1",
