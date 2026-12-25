@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAllowedWikiOrigin, isWikiEmbedMode, SUITE_APPS } from './suite-bridge.plugin';
+import { isAllowedWikiOrigin, isWikiEmbedMode, SUITE_APPS, SUITE_SERVICES } from './suite-bridge.plugin';
 
 describe('888tools suite-bridge plugin', () => {
   it('validates allowed 888wiki origins strictly', () => {
@@ -12,5 +12,6 @@ describe('888tools suite-bridge plugin', () => {
     expect(isWikiEmbedMode('?embed=1')).toBe(false);
     expect(isWikiEmbedMode('')).toBe(false);
     expect(SUITE_APPS).toHaveLength(7);
+    expect(SUITE_SERVICES).toHaveLength(11);
   });
 });
