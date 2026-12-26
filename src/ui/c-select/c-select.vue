@@ -100,7 +100,33 @@ function selectOption({ option }: { option: CSelectOption<T> }) {
   isOpen.value = false;
 }
 
+const isComposing = ref(false);
+const lastCompositionEndAt = ref(Number.NEGATIVE_INFINITY);
+
+function onSearchCompositionStart() {
+  isComposing.value = true;
+}
+
+function onSearchCompositionEnd() {
+  isComposing.value = false;
+  lastCompositionEndAt.value = Date.now();
+}
+
+function onSearchBlur() {
+  isComposing.value = false;
+}
+
 function handleKeydown(event: KeyboardEvent) {
+  if (
+    event.isComposing
+    || isComposing.value
+    || event.keyCode === 229
+    || event.which === 229
+    || event.key === 'Process'
+    || (Date.now() - lastCompositionEndAt.value >= 0 && Date.now() - lastCompositionEndAt.value < 120)
+  ) {
+    return;
+  }
   const { key } = event;
   const isEnter = ['Enter'].includes(key);
   const isArrowUpOrDown = ['ArrowUp', 'ArrowDown'].includes(key);
@@ -151,7 +177,19 @@ function onSearchInput() {
       >
         <div flex-1 truncate>
           <slot name="displayed-value">
-            <input v-if="searchable && isOpen" ref="searchInputRef" v-model="searchQuery" type="text" placeholder="Search..." class="search-input" w-full lh-normal color-current @input="onSearchInput">
+            <input
+              v-if="searchable && isOpen"
+              ref="searchInputRef"
+              v-model="searchQuery"
+              type="text"
+              placeholder="Search..."
+              class="search-input"
+              w-full lh-normal color-current
+              @input="onSearchInput"
+              @compositionstart="onSearchCompositionStart"
+              @compositionend="onSearchCompositionEnd"
+              @blur="onSearchBlur"
+            >
             <span v-else-if="selectedOption" lh-normal>
               {{ selectedOption.label }}
             </span>
