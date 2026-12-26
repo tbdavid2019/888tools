@@ -1,4 +1,5 @@
 import type { Plugin } from 'vue';
+import { createImeGuard, isImeComposing } from '@/utils/ime';
 
 export const ALLOWED_WIKI_ORIGINS = new Set([
   'https://wiki.david888.com',
@@ -252,15 +253,23 @@ function mountSuiteSwitcher(): void {
     event.stopPropagation();
     setOpen(menu.style.display !== 'block');
   });
+  const isMenuOpen = (): boolean => menu.style.display === 'block';
+  const imeGuard = createImeGuard();
+  document.addEventListener('compositionstart', () => imeGuard.onCompositionStart(), true);
+  document.addEventListener('compositionend', () => imeGuard.onCompositionEnd(), true);
   document.addEventListener('click', (event) => {
     if (!root.contains(event.target as Node)) {
       setOpen(false);
     }
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      setOpen(false);
+    if (!isMenuOpen() || event.key !== 'Escape') {
+      return;
     }
+    if (isImeComposing(event) || imeGuard.shouldIgnoreKeydown(event)) {
+      return;
+    }
+    setOpen(false);
   });
 
   root.append(menu, trigger);

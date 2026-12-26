@@ -11,6 +11,7 @@ import {
   isSupportedImageFile,
   loadImageFromBlob,
 } from '@/services/image/canvas';
+import { isImeComposing } from '@/utils/ime';
 
 type DrawMode = 'mosaic' | 'pen' | 'rect';
 
@@ -319,7 +320,9 @@ async function downloadResult(): Promise<void> {
     downloadBlob(blob, `${getBaseName(sourceFile.value.name)}-annotated.png`);
   }
   catch (err) {
-    message.error(err instanceof Error ? err.message : t('tools.image-annotator.loadError', 'Export failed'));
+    message.error(err instanceof Error
+      ? err.message
+      : t('tools.image-annotator.loadError', 'Export failed'));
   }
 }
 
@@ -339,6 +342,9 @@ function clearAll(): void {
 
 function onWindowKeydown(event: KeyboardEvent): void {
   if (!sourceFile.value || historyCount.value === 0) {
+    return;
+  }
+  if (isImeComposing(event)) {
     return;
   }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {

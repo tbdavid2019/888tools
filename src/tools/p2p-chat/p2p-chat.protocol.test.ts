@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { createImeGuard } from '@/utils/ime';
 import {
-  RECALL_WINDOW_MS,
   createMessageId,
   isRecallPacket,
   isWithinRecallWindow,
+  RECALL_WINDOW_MS,
   shouldSendMessageOnEnter,
 } from './p2p-chat.protocol';
 
@@ -43,9 +44,87 @@ describe('p2p chat recall protocol', () => {
   });
 
   it('does not treat IME composition confirmation as send', () => {
-    expect(shouldSendMessageOnEnter({ key: 'Enter', shiftKey: false, isComposing: true, keyCode: 13 })).toBe(false);
-    expect(shouldSendMessageOnEnter({ key: 'Enter', shiftKey: false, isComposing: false, keyCode: 229 })).toBe(false);
-    expect(shouldSendMessageOnEnter({ key: 'Enter', shiftKey: false, isComposing: false, keyCode: 13 })).toBe(true);
-    expect(shouldSendMessageOnEnter({ key: 'Enter', shiftKey: true, isComposing: false, keyCode: 13 })).toBe(false);
+    expect(shouldSendMessageOnEnter({
+      key: 'Enter',
+      shiftKey: false,
+      isComposing: true,
+      keyCode: 13,
+    })).toBe(false);
+    expect(shouldSendMessageOnEnter({
+      key: 'Enter',
+      shiftKey: false,
+      isComposing: false,
+      keyCode: 229,
+    })).toBe(false);
+    expect(shouldSendMessageOnEnter({
+      key: 'Enter',
+      shiftKey: false,
+      isComposing: false,
+      keyCode: 13,
+      justEndedComposition: true,
+    })).toBe(false);
+    expect(shouldSendMessageOnEnter({
+      key: 'Enter',
+      shiftKey: false,
+      isComposing: false,
+      keyCode: 13,
+    })).toBe(true);
+    expect(shouldSendMessageOnEnter({
+      key: 'Enter',
+      shiftKey: true,
+      isComposing: false,
+      keyCode: 13,
+    })).toBe(false);
+  });
+
+  it('blocks Safari Enter dispatched immediately after compositionend and allows the subsequent Enter', () => {
+    let now = 10_000;
+    const imeGuard = createImeGuard({
+      now: () => now,
+    });
+
+    imeGuard.onCompositionStart();
+    expect(shouldSendMessageOnEnter({
+      key: 'Enter',
+      shiftKey: false,
+      isComposing: false,
+      keyCode: 13,
+    }, imeGuard)).toBe(false);
+
+    // Safari fires compositionend synchronously before keydown(Enter)
+    imeGuard.onCompositionEnd();
+    now += 5;
+    expect(shouldSendMessageOnEnter({
+      key: 'Enter',
+      shiftKey: false,
+      isComposing: false,
+      keyCode: 13,
+    }, imeGuard)).toBe(false);
+
+    // Next intentional Enter works immediately after the trailing Enter is consumed
+    now += 10;
+    expect(shouldSendMessageOnEnter({
+      key: 'Enter',
+      shiftKey: false,
+      isComposing: false,
+      keyCode: 13,
+    }, imeGuard)).toBe(true);
+
+    // Shift+Enter never sends and does not consume a fresh compositionend guard
+    imeGuard.onCompositionStart();
+    imeGuard.onCompositionEnd();
+    now += 5;
+    expect(shouldSendMessageOnEnter({
+      key: 'Enter',
+      shiftKey: true,
+      isComposing: false,
+      keyCode: 13,
+    }, imeGuard)).toBe(false);
+    expect(shouldSendMessageOnEnter({
+      key: 'Enter',
+      shiftKey: false,
+      isComposing: false,
+      keyCode: 13,
+    }, imeGuard)).toBe(false);
   });
 });

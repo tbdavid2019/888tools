@@ -23,6 +23,7 @@ import {
 import { config } from '@/config';
 import { useStyleStore } from '@/stores/style.store';
 import { kanagawaDarkPalette, kanagawaLightPalette } from '@/theme/palette';
+import { useImeComposition } from '@/utils/ime';
 import {
   createMessageId,
   isRecallPacket,
@@ -71,7 +72,7 @@ const password = ref('');
 const connectionState = ref<ConnectionState>('disconnected');
 const messages = ref<MessageItem[]>([]);
 const messageInput = ref('');
-const isMessageInputComposing = ref(false);
+const messageIme = useImeComposition();
 const fileInput = ref<HTMLInputElement | null>(null);
 const pendingRecalls = new Set<string>();
 
@@ -734,20 +735,20 @@ function handleKeyDown(e: KeyboardEvent) {
   if (!shouldSendMessageOnEnter({
     key: e.key,
     shiftKey: e.shiftKey,
-    isComposing: e.isComposing || isMessageInputComposing.value,
+    isComposing: e.isComposing,
     keyCode: e.keyCode,
-  })) return;
+  }, messageIme)) return;
 
   e.preventDefault(); // Prevent standard newline
   void sendMessage();
 }
 
 function handleCompositionStart() {
-  isMessageInputComposing.value = true;
+  messageIme.onCompositionStart();
 }
 
 function handleCompositionEnd() {
-  isMessageInputComposing.value = false;
+  messageIme.onCompositionEnd();
 }
 
 // Send Message (Broadcast to all connected mesh peers)
@@ -994,6 +995,7 @@ function resetAll() {
   connectionState.value = 'disconnected';
   uiState.value = 'setup';
   messages.value = [];
+  messageIme.reset();
   pendingRecalls.clear();
   roomId.value = '';
   roomSessionId.value = createRoomSessionId();

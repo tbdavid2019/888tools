@@ -3,6 +3,7 @@ import { Plus, Trash } from '@vicons/tabler';
 import { useTemplateRefsList, useVModel } from '@vueuse/core';
 import { NInputNumber } from 'naive-ui';
 import { nextTick } from 'vue';
+import { useImeComposition } from '@/utils/ime';
 
 const props = defineProps<{ values: (number | null)[] }>();
 
@@ -11,6 +12,7 @@ const emit = defineEmits(['update:values']);
 const refs = useTemplateRefsList<typeof NInputNumber>();
 
 const values = useVModel(props, 'values', emit);
+const { onCompositionStart, onCompositionEnd, shouldIgnoreKeydown } = useImeComposition();
 
 async function addValue() {
   values.value.push(null);
@@ -18,33 +20,21 @@ async function addValue() {
   refs.value.at(-1)?.focus();
 }
 
-const isComposing = ref(false);
-const lastCompositionEndAt = ref(0);
-
-function onCompositionStart() {
-  isComposing.value = true;
-}
-
-function onCompositionEnd() {
-  isComposing.value = false;
-  lastCompositionEndAt.value = Date.now();
-}
-
-function onInputEnter(index: number, event: KeyboardEvent) {
-  if (
-    event.isComposing ||
-    isComposing.value ||
-    event.keyCode === 229 ||
-    (Date.now() - lastCompositionEndAt.value < 80)
-  ) {
-    return;
-  }
+function onInputEnter(index: number) {
   if (index === values.value.length - 1) {
     addValue();
     return;
   }
 
   refs.value.at(index + 1)?.focus();
+}
+
+function handleInputEnter(event: KeyboardEvent, index: number) {
+  if (shouldIgnoreKeydown(event)) {
+    return;
+  }
+
+  onInputEnter(index);
 }
 </script>
 
@@ -59,7 +49,7 @@ function onInputEnter(index: number, event: KeyboardEvent) {
         autofocus
         @compositionstart="onCompositionStart"
         @compositionend="onCompositionEnd"
-        @keydown.enter="onInputEnter(index, $event)"
+        @keydown.enter="handleInputEnter($event, index)"
       />
       <c-tooltip tooltip="Delete this value">
         <c-button circle variant="text" @click="values.splice(index, 1)">

@@ -1,10 +1,13 @@
+import type { ImeGuard } from '@/utils/ime';
+import { isImeComposing } from '@/utils/ime';
+
 export const RECALL_WINDOW_MS = 2 * 60 * 1000;
 
 export interface RecallPacket {
-  type: 'recall'
-  messageId: string
-  senderPeerId: string
-  text?: string
+  type: 'recall';
+  messageId: string;
+  senderPeerId: string;
+  text?: string;
 }
 
 export function createMessageId(prefix = 'msg'): string {
@@ -33,15 +36,24 @@ export function isWithinRecallWindow(timestamp: number, now = Date.now()): boole
 }
 
 export interface MessageKeyEvent {
-  key: string
-  shiftKey: boolean
-  isComposing?: boolean
-  keyCode?: number
+  key: string;
+  shiftKey: boolean;
+  isComposing?: boolean;
+  keyCode?: number;
+  justEndedComposition?: boolean;
 }
 
-export function shouldSendMessageOnEnter(event: MessageKeyEvent): boolean {
-  return event.key === 'Enter'
-    && !event.shiftKey
-    && !event.isComposing
-    && event.keyCode !== 229;
+export function shouldSendMessageOnEnter(
+  event: MessageKeyEvent,
+  imeGuard?: Pick<ImeGuard, 'shouldIgnoreKeydown'>,
+): boolean {
+  if (event.key !== 'Enter' || event.shiftKey) {
+    return false;
+  }
+
+  if (imeGuard) {
+    return !imeGuard.shouldIgnoreKeydown(event);
+  }
+
+  return !event.justEndedComposition && !isImeComposing(event);
 }

@@ -5,6 +5,7 @@ import type { CSelectOption } from './c-select.types';
 import { useTheme } from './c-select.theme';
 import { clamp } from '@/modules/shared/number.models';
 import { useFuzzySearch } from '@/composable/fuzzySearch';
+import { useImeComposition } from '@/utils/ime';
 
 const props = withDefaults(
   defineProps<{
@@ -37,7 +38,25 @@ const options = computed(() => {
   });
 });
 
-const keys = useMagicKeys();
+const {
+  isComposing,
+  onCompositionStart,
+  onCompositionEnd,
+  reset: resetIme,
+  shouldIgnoreKeydown,
+} = useImeComposition();
+
+let ignoreEscapeKey = false;
+const keys = useMagicKeys({
+  onEventFired(event) {
+    if (event.type === 'keydown' && event.key === 'Escape') {
+      ignoreEscapeKey = shouldIgnoreKeydown(event);
+    }
+    else if (event.type === 'keyup' && event.key === 'Escape') {
+      ignoreEscapeKey = false;
+    }
+  },
+});
 const value = useVModel(props, 'value', emits);
 const theme = useTheme();
 const appTheme = useAppTheme();
@@ -55,6 +74,8 @@ const searchInputRef = ref();
 whenever(() => !isOpen.value, () => {
   focusIndex.value = 0;
   searchQuery.value = '';
+  ignoreEscapeKey = false;
+  resetIme();
 });
 
 whenever(() => isOpen.value, () => {
@@ -62,7 +83,18 @@ whenever(() => isOpen.value, () => {
 });
 
 onClickOutside(elementRef, close);
-whenever(keys.escape, close);
+whenever(keys.escape, () => {
+  if (!isOpen.value) {
+    return;
+  }
+
+  if (ignoreEscapeKey || isComposing.value || shouldIgnoreKeydown({ key: 'Escape' })) {
+    ignoreEscapeKey = false;
+    return;
+  }
+
+  close();
+});
 
 watch(
   value,
@@ -100,43 +132,28 @@ function selectOption({ option }: { option: CSelectOption<T> }) {
   isOpen.value = false;
 }
 
-const isComposing = ref(false);
-const lastCompositionEndAt = ref(Number.NEGATIVE_INFINITY);
-
-function onSearchCompositionStart() {
-  isComposing.value = true;
-}
-
-function onSearchCompositionEnd() {
-  isComposing.value = false;
-  lastCompositionEndAt.value = Date.now();
-}
-
-function onSearchBlur() {
-  isComposing.value = false;
-}
-
 function handleKeydown(event: KeyboardEvent) {
-  if (
-    event.isComposing
-    || isComposing.value
-    || event.keyCode === 229
-    || event.which === 229
-    || event.key === 'Process'
-    || (Date.now() - lastCompositionEndAt.value >= 0 && Date.now() - lastCompositionEndAt.value < 120)
-  ) {
-    return;
-  }
   const { key } = event;
   const isEnter = ['Enter'].includes(key);
   const isArrowUpOrDown = ['ArrowUp', 'ArrowDown'].includes(key);
   const isArrowDown = key === 'ArrowDown';
 
+  if (!isEnter && !isArrowUpOrDown) {
+    return;
+  }
+
+  if (shouldIgnoreKeydown(event)) {
+    return;
+  }
+
   if (isEnter) {
     const valueCanBeSelected = isOpen.value && focusIndex.value !== -1;
 
     if (valueCanBeSelected) {
-      selectOption({ option: filteredOptions.value[focusIndex.value] });
+      const option = filteredOptions.value[focusIndex.value];
+      if (option) {
+        selectOption({ option });
+      }
     }
     else {
       toggleOpen();
@@ -148,17 +165,31 @@ function handleKeydown(event: KeyboardEvent) {
 
   if (isArrowUpOrDown) {
     const increment = isArrowDown ? 1 : -1;
+    const maxIndex = Math.max((isOpen.value ? filteredOptions.value.length : options.value.length) - 1, 0);
     focusIndex.value = clamp({
       value: focusIndex.value + increment,
       min: 0,
-      max: options.value.length - 1,
+      max: maxIndex,
     });
 
     event.preventDefault();
   }
 }
 
-function onSearchInput() {
+function onSearchInput(event: Event) {
+  if (isComposing.value || (event as InputEvent).isComposing) {
+    return;
+  }
+
+  focusIndex.value = 0;
+}
+
+function onSearchCompositionStart() {
+  onCompositionStart();
+}
+
+function onSearchCompositionEnd() {
+  onCompositionEnd();
   focusIndex.value = 0;
 }
 </script>
@@ -184,11 +215,13 @@ function onSearchInput() {
               type="text"
               placeholder="Search..."
               class="search-input"
-              w-full lh-normal color-current
+              w-full
+              lh-normal
+              color-current
               @input="onSearchInput"
               @compositionstart="onSearchCompositionStart"
               @compositionend="onSearchCompositionEnd"
-              @blur="onSearchBlur"
+              @blur="resetIme"
             >
             <span v-else-if="selectedOption" lh-normal>
               {{ selectedOption.label }}

@@ -150,4 +150,24 @@ describe('patterns view helpers', () => {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
     expect(saved.customPatterns[0].example).toBe('EMP-004521');
   });
+
+  it('defers RegExp preview matching during IME composition until compositionend', () => {
+    const view = createPatternsView();
+    document.body.append(view);
+    view.querySelector<HTMLButtonElement>('button.add-rule')!.click();
+
+    const regexInput = view.querySelector<HTMLInputElement>('input.mono')!;
+    const sampleTextarea = view.querySelector<HTMLTextAreaElement>('textarea')!;
+
+    regexInput.value = 'EMP-\\d{6}';
+    regexInput.dispatchEvent(new Event('input'));
+
+    sampleTextarea.dispatchEvent(new CompositionEvent('compositionstart'));
+    sampleTextarea.value = '測試 EMP-004521';
+    sampleTextarea.dispatchEvent(new InputEvent('input', { isComposing: true }));
+    expect(view.querySelectorAll('.hits mark')).toHaveLength(0);
+
+    sampleTextarea.dispatchEvent(new CompositionEvent('compositionend'));
+    expect([...view.querySelectorAll('.hits mark')].map((m) => m.textContent)).toEqual(['EMP-004521']);
+  });
 });

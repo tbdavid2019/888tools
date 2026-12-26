@@ -6,6 +6,7 @@ import type { PaletteOption } from './command-palette.types';
 import { useAppTheme } from '@/ui/theme/themes';
 import { useStyleStore } from '@/stores/style.store';
 import { kanagawaDarkPalette, kanagawaLightPalette } from '@/theme/palette';
+import { useImeComposition } from '@/utils/ime';
 
 const props = withDefaults(defineProps<{ compact?: boolean }>(), {
   compact: false,
@@ -22,9 +23,32 @@ const activePalette = computed(() => (styleStore.isDarkTheme ? kanagawaDarkPalet
 const commandPaletteStore = useCommandPaletteStore();
 const { searchPrompt, filteredSearchResult } = storeToRefs(commandPaletteStore);
 
+const {
+  isComposing,
+  onCompositionStart,
+  onCompositionEnd,
+  reset: resetIme,
+  shouldIgnoreKeydown,
+} = useImeComposition();
+
+let ignoreEscapeKey = false;
 const keys = useMagicKeys({
   passive: false,
   onEventFired(e) {
+    if (e.type === 'keydown' && e.key === 'Escape') {
+      ignoreEscapeKey = shouldIgnoreKeydown(e);
+      return;
+    }
+
+    if (e.type === 'keyup' && e.key === 'Escape') {
+      ignoreEscapeKey = false;
+      return;
+    }
+
+    if (shouldIgnoreKeydown(e)) {
+      return;
+    }
+
     if (e.ctrlKey && e.key === 'k' && e.type === 'keydown') {
       e.preventDefault();
     }
@@ -36,10 +60,35 @@ const keys = useMagicKeys({
 });
 
 whenever(isModalOpen, () => inputRef.value?.focus());
+watch(isModalOpen, (opened) => {
+  if (!opened) {
+    ignoreEscapeKey = false;
+    resetIme();
+  }
+});
 
-whenever(keys.ctrl_k, open);
-whenever(keys.meta_k, open);
-whenever(keys.escape, close);
+whenever(keys.ctrl_k, () => {
+  if (!isComposing.value) {
+    open();
+  }
+});
+whenever(keys.meta_k, () => {
+  if (!isComposing.value) {
+    open();
+  }
+});
+whenever(keys.escape, () => {
+  if (!isModalOpen.value) {
+    return;
+  }
+
+  if (ignoreEscapeKey || isComposing.value || shouldIgnoreKeydown({ key: 'Escape' })) {
+    ignoreEscapeKey = false;
+    return;
+  }
+
+  close();
+});
 
 const selectedOptionIndex = ref(0);
 const resultsContainerRef = ref<HTMLElement | null>(null);
@@ -70,31 +119,19 @@ function close() {
   searchPrompt.value = '';
 }
 
-const isComposing = ref(false);
-const lastCompositionEndAt = ref(0);
-
-function onCompositionStart() {
-  isComposing.value = true;
-}
-
-function onCompositionEnd() {
-  isComposing.value = false;
-  lastCompositionEndAt.value = Date.now();
-}
-
 function handleKeydown(event: KeyboardEvent) {
-  if (
-    event.isComposing ||
-    isComposing.value ||
-    event.keyCode === 229 ||
-    (Date.now() - lastCompositionEndAt.value < 80)
-  ) {
-    return;
-  }
   const { key } = event;
   const isEnterPressed = key === 'Enter';
   const isArrowUpOrDown = ['ArrowUp', 'ArrowDown'].includes(key);
   const isArrowDown = key === 'ArrowDown';
+
+  if (!isEnterPressed && !isArrowUpOrDown) {
+    return;
+  }
+
+  if (shouldIgnoreKeydown(event)) {
+    return;
+  }
 
   if (isArrowUpOrDown) {
     event.preventDefault();

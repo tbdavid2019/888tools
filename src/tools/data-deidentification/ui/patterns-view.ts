@@ -4,6 +4,7 @@ import { getEffectivePatterns, loadConfig, newCustomId, removeCustom, saveConfig
 import { describeRetention } from '../core/retention';
 import { compilePattern } from '../core/detector';
 import { button, clear, el, toast } from './components';
+import { createImeGuard } from '@/utils/ime';
 
 /** Filled into the "new rule" form by the 填入範例 button so first-time users can see a working rule end to end. */
 const SAMPLE_RULE = {
@@ -177,8 +178,20 @@ function renderForm(root: HTMLElement, config: PatternConfig, editing: CustomPat
     const found = matches();
     hits.append(found.length === 0 ? el('span', { class: 'muted' }, '無命中') : el('span', {}, `命中 ${found.length} 筆：`), ...found.map((f) => el('mark', { class: 'mark mark-識別碼' }, f)));
   };
-  regex.addEventListener('input', preview);
-  sample.addEventListener('input', preview);
+  const bindPreviewInput = (field: HTMLInputElement | HTMLTextAreaElement) => {
+    const ime = createImeGuard();
+    field.addEventListener('compositionstart', () => ime.onCompositionStart());
+    field.addEventListener('compositionend', () => {
+      ime.onCompositionEnd();
+      preview();
+    });
+    field.addEventListener('input', (event) => {
+      if (ime.isComposing() || (event as InputEvent).isComposing) return;
+      preview();
+    });
+  };
+  bindPreviewInput(regex);
+  bindPreviewInput(sample);
   if (editing) preview();
 
   const save = () => {

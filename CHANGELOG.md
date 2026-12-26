@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## Version 2026.12.26
+
+### Bug Fixes
+- **全站輸入法（IME）組字與 Safari 選字確認防護 (`src/utils/ime.ts`)**：
+  - 建立共用 IME 防護模組（`isImeComposing`、`createImeGuard()`、`useImeComposition()`），整合 `event.isComposing`、`event.keyCode === 229`、`compositionstart`/`compositionend` 狀態追蹤，以及 Safari `compositionend` 後 100ms 內緊接派發 `Enter`/`Escape`/`ArrowUp`/`ArrowDown` 的單次消費時間窗防護。
+  - **P2P 聊天室 (`src/tools/p2p-chat/p2p-chat.vue`, `src/tools/p2p-chat/p2p-chat.protocol.ts`)**：更新 `shouldSendMessageOnEnter()` 與訊息輸入框追蹤組字及剛結束視窗，避免 Safari 按 `Enter` 選字時直接送出訊息。
+  - **全域指令搜尋面板 (`src/modules/command-palette/command-palette.vue`)**：追蹤組字狀態，在組字期間及剛結束瞬間不觸發 `Enter` 開啟項目、不攔截 `ArrowUp`/`ArrowDown`，亦不於組字期間觸發 `Escape` 關閉面板。
+  - **通用可搜尋下拉選單 (`src/ui/c-select/c-select.vue`)**：搜尋 `<input>` 於組字期間暫緩重設 `focusIndex` 並於 `compositionend` 更新，同時保護 `Enter`、`ArrowUp`/`ArrowDown` 與 `Escape` 關閉操作。
+  - **工具表單與全域快捷鍵**：修補 `src/tools/benchmark-builder/dynamic-values.vue`（`@keydown.enter`）、`src/tools/data-deidentification/ui/process-view.ts`（`Ctrl/Cmd + Enter`）、`src/tools/data-deidentification/ui/patterns-view.ts`（組字期間暫緩 RegExp 即時比對，於 `compositionend` 執行 `preview()`）、`src/plugins/suite-bridge.plugin.ts`（`Escape`）與 `src/tools/image-annotator/image-annotator.vue`（`Ctrl/Cmd + Z`）。
+
+### Verification
+- 新增 `src/utils/ime.test.ts`、`src/ui/c-select/c-select.test.ts`、`src/modules/command-palette/command-palette.test.ts`，並擴充 `p2p-chat.protocol.test.ts`、`patterns-view.test.ts` 與 `suite-bridge.plugin.test.ts`。
+
 ## Version 2026.12.23
 
 ### Features

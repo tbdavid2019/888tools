@@ -12,6 +12,7 @@ import { renderDocumentPreview, type Decoration } from './preview';
 import { MERGED_MAPPING_NAME, buildArchive } from '../formats/batch';
 import { SAMPLES, samplesSection } from './samples';
 import { ocrOverlay } from './ocr-overlay';
+import { createImeGuard } from '@/utils/ime';
 
 export const MAX_FILES = 10;
 
@@ -414,7 +415,11 @@ function renderPasteBox(root: HTMLElement): HTMLElement {
     const n = state.docs.filter((d) => d.doc.fileName.startsWith('貼上的文字')).length;
     void loadFiles([new File([text], n === 0 ? '貼上的文字.txt' : `貼上的文字-${n + 1}.txt`, { type: 'text/plain' })], root);
   };
+  const ime = createImeGuard();
+  area.addEventListener('compositionstart', () => ime.onCompositionStart());
+  area.addEventListener('compositionend', () => ime.onCompositionEnd());
   area.addEventListener('keydown', (e) => {
+    if (ime.shouldIgnoreKeydown(e)) return;
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') go();
   });
   return el(
