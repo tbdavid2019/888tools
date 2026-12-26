@@ -70,7 +70,27 @@ function close() {
   searchPrompt.value = '';
 }
 
+const isComposing = ref(false);
+const lastCompositionEndAt = ref(0);
+
+function onCompositionStart() {
+  isComposing.value = true;
+}
+
+function onCompositionEnd() {
+  isComposing.value = false;
+  lastCompositionEndAt.value = Date.now();
+}
+
 function handleKeydown(event: KeyboardEvent) {
+  if (
+    event.isComposing ||
+    isComposing.value ||
+    event.keyCode === 229 ||
+    (Date.now() - lastCompositionEndAt.value < 80)
+  ) {
+    return;
+  }
   const { key } = event;
   const isEnterPressed = key === 'Enter';
   const isArrowUpOrDown = ['ArrowUp', 'ArrowDown'].includes(key);
@@ -163,6 +183,8 @@ async function activateOption(option?: PaletteOption) {
       important:max-w-650px
       important:pa-12px
       @keydown="handleKeydown"
+      @compositionstart="onCompositionStart"
+      @compositionend="onCompositionEnd"
     >
       <c-input-text ref="inputRef" v-model:value="searchPrompt" raw-text placeholder="Type to search a tool or a command..." autofocus clearable />
 

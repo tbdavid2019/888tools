@@ -18,7 +18,27 @@ async function addValue() {
   refs.value.at(-1)?.focus();
 }
 
-function onInputEnter(index: number) {
+const isComposing = ref(false);
+const lastCompositionEndAt = ref(0);
+
+function onCompositionStart() {
+  isComposing.value = true;
+}
+
+function onCompositionEnd() {
+  isComposing.value = false;
+  lastCompositionEndAt.value = Date.now();
+}
+
+function onInputEnter(index: number, event: KeyboardEvent) {
+  if (
+    event.isComposing ||
+    isComposing.value ||
+    event.keyCode === 229 ||
+    (Date.now() - lastCompositionEndAt.value < 80)
+  ) {
+    return;
+  }
   if (index === values.value.length - 1) {
     addValue();
     return;
@@ -37,7 +57,9 @@ function onInputEnter(index: number) {
         :show-button="false"
         placeholder="Set your measure..."
         autofocus
-        @keydown.enter="onInputEnter(index)"
+        @compositionstart="onCompositionStart"
+        @compositionend="onCompositionEnd"
+        @keydown.enter="onInputEnter(index, $event)"
       />
       <c-tooltip tooltip="Delete this value">
         <c-button circle variant="text" @click="values.splice(index, 1)">
