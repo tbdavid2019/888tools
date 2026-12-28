@@ -141,4 +141,64 @@ describe('commandPalette IME guard', () => {
 
     wrapper.unmount();
   });
+
+  it('renders inline breadcrumb search pill and opens palette modal when clicked', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/',
+          component: { template: '<div />' },
+        },
+      ],
+    });
+    await router.push('/');
+    await router.isReady();
+
+    const i18n = createI18n({
+      legacy: false,
+      locale: 'en',
+      messages: {
+        en: {
+          search: { label: 'Search' },
+        },
+      },
+    });
+
+    const wrapper = mount(CommandPalette, {
+      props: { inline: true },
+      global: {
+        plugins: [router, i18n],
+        stubs: {
+          'c-tooltip': { template: '<div><slot /></div>' },
+          'c-button': { template: '<button class="inline-btn-stub" @click="$emit(\'click\')"><slot /></button>' },
+          'c-modal': {
+            props: ['open'],
+            emits: ['update:open'],
+            template: '<div v-if="open" class="palette-modal-stub"><slot /></div>',
+          },
+          'c-input-text': {
+            props: ['value'],
+            emits: ['update:value'],
+            methods: {
+              focus() {},
+            },
+            template: '<input class="palette-input-stub" />',
+          },
+          'command-palette-option': { template: '<div />' },
+          'icon-mdi-search': { template: '<span />' },
+        },
+      },
+    });
+
+    expect(wrapper.find('.inline-shell').exists()).toBe(true);
+    expect(wrapper.text()).toContain('Search');
+    expect(wrapper.find('.palette-modal-stub').exists()).toBe(false);
+
+    await wrapper.get('.inline-btn-stub').trigger('click');
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.palette-modal-stub').exists()).toBe(true);
+
+    wrapper.unmount();
+  });
 });

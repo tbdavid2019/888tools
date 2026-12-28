@@ -91,8 +91,6 @@ const breadcrumbItems = computed(() => {
               </c-button>
             </c-tooltip>
           </div>
-
-          <command-palette />
         </div>
 
         <div v-else class="sider-controls-collapsed">
@@ -119,7 +117,6 @@ const breadcrumbItems = computed(() => {
             </c-button>
           </c-tooltip>
 
-          <command-palette v-if="!styleStore.isSmallScreen" compact />
           <NavbarButtons />
         </div>
 
@@ -146,21 +143,25 @@ const breadcrumbItems = computed(() => {
           <NIcon size="22" :component="Home2" />
         </c-button>
 
-        <command-palette compact />
-
         <NavbarButtons />
       </div>
 
       <div class="page-breadcrumb">
-        <template v-for="(item, index) in breadcrumbItems" :key="`${item.label}-${index}`">
-          <router-link v-if="item.to" :to="item.to" class="breadcrumb-link">
-            <n-icon v-if="index === 0" size="16" class="breadcrumb-home" :component="Home2" />
-            <span>{{ item.label }}</span>
-          </router-link>
-          <span v-else class="breadcrumb-current">{{ item.label }}</span>
+        <div class="breadcrumb-trail">
+          <template v-for="(item, index) in breadcrumbItems" :key="`${item.label}-${index}`">
+            <router-link v-if="item.to" :to="item.to" class="breadcrumb-link">
+              <n-icon v-if="index === 0" size="16" class="breadcrumb-home" :component="Home2" />
+              <span>{{ item.label }}</span>
+            </router-link>
+            <span v-else class="breadcrumb-current">{{ item.label }}</span>
 
-          <span v-if="index < breadcrumbItems.length - 1" class="breadcrumb-separator">/</span>
-        </template>
+            <span v-if="index < breadcrumbItems.length - 1" class="breadcrumb-separator">/</span>
+          </template>
+        </div>
+
+        <div class="breadcrumb-search">
+          <command-palette inline />
+        </div>
       </div>
       <slot />
     </template>
@@ -218,7 +219,7 @@ const breadcrumbItems = computed(() => {
 
 .sider-controls {
   margin: 0 0 10px;
-  padding: 12px;
+  padding: 10px 12px;
 }
 
 .sider-menu-card {
@@ -231,7 +232,6 @@ const breadcrumbItems = computed(() => {
   align-items: center;
   justify-content: space-around;
   gap: 8px;
-  margin-bottom: 10px;
 }
 
 .sider-controls-collapsed {
@@ -250,11 +250,12 @@ const breadcrumbItems = computed(() => {
 .page-breadcrumb {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 12px;
   width: 100%;
   max-width: 1180px;
   margin: 4px auto 18px;
-  padding: 12px 18px;
+  padding: 8px 12px 8px 18px;
   border-radius: 18px;
   background-color: v-bind('layoutBackgroundColor');
   backdrop-filter: blur(16px);
@@ -264,6 +265,27 @@ const breadcrumbItems = computed(() => {
   color: v-bind('activePalette.textMuted');
   font-size: var(--type-body);
   line-height: 1.45;
+}
+
+.breadcrumb-trail {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.breadcrumb-search {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
 }
 
 .mobile-topbar {
@@ -332,10 +354,9 @@ const breadcrumbItems = computed(() => {
 
   .page-breadcrumb {
     margin-bottom: 14px;
-    padding: 10px 12px;
+    padding: 7px 10px 7px 12px;
     gap: 8px;
     font-size: var(--type-control);
-    overflow-x: auto;
   }
 }
 </style>

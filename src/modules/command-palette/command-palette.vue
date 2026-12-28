@@ -8,8 +8,9 @@ import { useStyleStore } from '@/stores/style.store';
 import { kanagawaDarkPalette, kanagawaLightPalette } from '@/theme/palette';
 import { useImeComposition } from '@/utils/ime';
 
-const props = withDefaults(defineProps<{ compact?: boolean }>(), {
+const props = withDefaults(defineProps<{ compact?: boolean; inline?: boolean }>(), {
   compact: false,
+  inline: false,
 });
 
 const isModalOpen = ref(false);
@@ -193,12 +194,24 @@ async function activateOption(option?: PaletteOption) {
 </script>
 
 <template>
-  <div :class="props.compact ? 'compact-shell' : 'w-full flex-1'">
+  <div :class="props.compact ? 'compact-shell' : props.inline ? 'inline-shell' : 'w-full flex-1'">
     <c-tooltip v-if="props.compact" :tooltip="$t('search.label')" position="right">
       <c-button circle @click="isModalOpen = true">
         <icon-mdi-search />
       </c-button>
     </c-tooltip>
+
+    <c-button v-else-if="props.inline" round size="small" class="inline-search-btn" :aria-label="$t('search.label')" @click="isModalOpen = true">
+      <span class="inline-search-content" :style="{ color: activePalette.text }">
+        <span class="inline-search-left">
+          <icon-mdi-search />
+          <span>{{ $t('search.label') }}</span>
+        </span>
+        <span class="inline-search-kbd" :style="{ borderColor: activePalette.border, color: activePalette.textMuted }">
+          {{ isMac ? 'Cmd' : 'Ctrl' }}&nbsp;+&nbsp;K
+        </span>
+      </span>
+    </c-button>
 
     <c-button v-else w-full important:justify-start @click="isModalOpen = true">
       <span flex items-center gap-3 font-medium :style="{ color: activePalette.text }">
@@ -241,6 +254,53 @@ async function activateOption(option?: PaletteOption) {
 .compact-shell {
   display: flex;
   justify-content: center;
+}
+
+.inline-shell {
+  display: flex;
+  align-items: center;
+}
+
+.inline-search-btn {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid v-bind('activePalette.border');
+  background-color: v-bind('styleStore.isDarkTheme ? "rgba(33, 53, 75, 0.72)" : "rgba(255, 255, 255, 0.72)"');
+
+  @media (min-width: 640px) {
+    min-width: 216px;
+    padding: 0 10px 0 12px;
+  }
+}
+
+.inline-search-content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  font-weight: 500;
+}
+
+.inline-search-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.inline-search-kbd {
+  display: none;
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid;
+  opacity: 0.9;
+
+  @media (min-width: 640px) {
+    display: inline-flex;
+    align-items: center;
+  }
 }
 
 .c-input-text {
