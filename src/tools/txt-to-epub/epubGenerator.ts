@@ -15,6 +15,7 @@ export interface EpubSettings {
   title: string;
   author: string;
   convertToTraditional: boolean;
+  convertMode?: 'twp' | 'tw';
   writingMode: 'horizontal' | 'vertical';
   fontFamily: string;
   embedFont: boolean;
@@ -30,6 +31,7 @@ export interface GenerateEpubOptions {
   chapters: Chapter[];
   cover: File | null;
   convertToTraditional?: boolean;
+  convertMode?: 'twp' | 'tw';
   writingMode: 'horizontal' | 'vertical';
   pageProgressionDirection?: 'auto' | 'rtl' | 'ltr';
   fontFamily?: string;
@@ -49,6 +51,7 @@ export async function generateEpub({
   chapters: rawChapters,
   cover,
   convertToTraditional = true,
+  convertMode = 'twp',
   writingMode,
   pageProgressionDirection = 'auto',
   fontFamily = DEFAULT_FONT,
@@ -75,12 +78,15 @@ export async function generateEpub({
   let chapters = rawChapters.map(ch => ({ ...ch }));
 
   if (convertToTraditional) {
+    const dir = convertMode === 'tw'
+      ? 's2tw'
+      : 's2twp';
     onProgress({ stage: 'convert', message: '正在處理簡繁轉換...' });
-    processedTitle = convertOpenCC(title, 's2t');
-    processedAuthor = convertOpenCC(author, 's2t');
+    processedTitle = convertOpenCC(title, dir);
+    processedAuthor = convertOpenCC(author, dir);
     chapters = rawChapters.map(ch => ({
-      title: convertOpenCC(ch.title, 's2t'),
-      content: convertOpenCC(ch.content, 's2t'),
+      title: convertOpenCC(ch.title, dir),
+      content: convertOpenCC(ch.content, dir),
     }));
   }
 

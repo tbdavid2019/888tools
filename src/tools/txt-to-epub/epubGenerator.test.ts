@@ -52,6 +52,41 @@ describe('txt-to-epub epubGenerator', () => {
     expect(ch1).toContain('這是軟體測試內容。');
   });
 
+  it('prevents 的士 -> 計程車 false matches in twp mode and supports pure-character tw mode', async () => {
+    const twpBlob = await generateEpub({
+      title: '朝圣者',
+      author: '作者',
+      chapters: [
+        { title: '第一章', content: '那些包围的士兵和摩托车的士，还有出租车与软件。' },
+      ],
+      cover: null,
+      convertToTraditional: true,
+      convertMode: 'twp',
+      writingMode: 'vertical',
+      returnBlob: true,
+    });
+    const twpZip = await JSZip.loadAsync(await twpBlob!.arrayBuffer());
+    const twpCh1 = await twpZip.files['OEBPS/chapter1.xhtml'].async('string');
+    expect(twpCh1).toContain('那些包圍的士兵和摩托車的士，還有計程車與軟體。');
+    expect(twpCh1).not.toContain('計程車兵');
+
+    const twBlob = await generateEpub({
+      title: '朝圣者',
+      author: '作者',
+      chapters: [
+        { title: '第一章', content: '那些包围的士兵和出租车与软件。' },
+      ],
+      cover: null,
+      convertToTraditional: true,
+      convertMode: 'tw',
+      writingMode: 'vertical',
+      returnBlob: true,
+    });
+    const twZip = await JSZip.loadAsync(await twBlob!.arrayBuffer());
+    const twCh1 = await twZip.files['OEBPS/chapter1.xhtml'].async('string');
+    expect(twCh1).toContain('那些包圍的士兵和出租車與軟件。');
+  });
+
   it('writes explicit page-progression-direction="ltr" and primary-writing-mode="vertical-rl" when overridden in vertical mode', async () => {
     const blob = await generateEpub({
       title: 'Kindle 直排測試',

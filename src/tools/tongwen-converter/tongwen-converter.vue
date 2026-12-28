@@ -24,18 +24,30 @@ const activePalette = computed(() => (styleStore.isDarkTheme ? kanagawaDarkPalet
 const primaryButtonText = computed(() => (styleStore.isDarkTheme ? '#2B251A' : '#FFF9E8'));
 
 const STORAGE_KEY = 'tongwen-converter-direction';
-const direction = useStorage<OpenCCDirection>(STORAGE_KEY, 's2t');
+const TW_MODE_STORAGE_KEY = 'tongwen-converter-tw-mode';
+const direction = useStorage<'s2t' | 't2s'>(STORAGE_KEY, 's2t');
+const twMode = useStorage<'twp' | 'tw'>(TW_MODE_STORAGE_KEY, 'twp');
 
 if (direction.value !== 's2t' && direction.value !== 't2s') {
   direction.value = 's2t';
 }
+if (twMode.value !== 'twp' && twMode.value !== 'tw') {
+  twMode.value = 'twp';
+}
+
+const effectiveDirection = computed<OpenCCDirection>(() => {
+  if (direction.value === 't2s') {
+    return 't2s';
+  }
+  return twMode.value === 'tw' ? 's2tw' : 's2twp';
+});
 
 const activeTab = ref<'input' | 'output'>('input');
 const text = ref('');
 const result = ref('');
 
 watch(
-  [text, direction],
+  [text, effectiveDirection],
   ([newText, newDirection]) => {
     if (!newText) {
       result.value = '';
@@ -74,17 +86,27 @@ const outputStatsText = computed(() => {
 const swapDirection = () => {
   direction.value = direction.value === 's2t' ? 't2s' : 's2t';
   if (text.value) {
-    result.value = convertOpenCC(text.value, direction.value);
+    result.value = convertOpenCC(text.value, effectiveDirection.value);
   }
 };
 
-const setDirection = (newDir: OpenCCDirection) => {
+const setDirection = (newDir: 's2t' | 't2s') => {
   if (direction.value === newDir) {
     return;
   }
   direction.value = newDir;
   if (text.value) {
-    result.value = convertOpenCC(text.value, direction.value);
+    result.value = convertOpenCC(text.value, effectiveDirection.value);
+  }
+};
+
+const setTwMode = (newMode: 'twp' | 'tw') => {
+  if (twMode.value === newMode) {
+    return;
+  }
+  twMode.value = newMode;
+  if (text.value) {
+    result.value = convertOpenCC(text.value, effectiveDirection.value);
   }
 };
 
@@ -99,7 +121,7 @@ function handlePaste(event: ClipboardEvent) {
   const pasted = event.clipboardData?.getData('text');
   if (pasted) {
     text.value = pasted;
-    result.value = convertOpenCC(pasted, direction.value);
+    result.value = convertOpenCC(pasted, effectiveDirection.value);
     activeTab.value = 'output';
     const toastMsg = direction.value === 's2t'
       ? translate('tools.tongwen-converter.toast.pastedAndSwitchedTraditional')
@@ -114,7 +136,7 @@ async function pasteFromClipboard() {
       const clipText = await navigator.clipboard.readText();
       if (clipText) {
         text.value = clipText;
-        result.value = convertOpenCC(clipText, direction.value);
+        result.value = convertOpenCC(clipText, effectiveDirection.value);
         activeTab.value = 'output';
         const toastMsg = direction.value === 's2t'
           ? translate('tools.tongwen-converter.toast.pastedAndSwitchedTraditional')
@@ -139,7 +161,7 @@ function convertAndSwitch() {
   if (!text.value) {
     return;
   }
-  result.value = convertOpenCC(text.value, direction.value);
+  result.value = convertOpenCC(text.value, effectiveDirection.value);
   activeTab.value = 'output';
 }
 
@@ -147,7 +169,7 @@ async function convertAndCopy() {
   if (!text.value) {
     return;
   }
-  result.value = convertOpenCC(text.value, direction.value);
+  result.value = convertOpenCC(text.value, effectiveDirection.value);
   const toastMsg = direction.value === 's2t'
     ? translate('tools.tongwen-converter.toast.copiedTraditional')
     : translate('tools.tongwen-converter.toast.copiedSimplified');
@@ -204,6 +226,27 @@ async function handleCopyOutput() {
             <ArrowsLeftRight />
           </n-icon>
         </button>
+
+        <div v-if="direction === 's2t'" class="segmented-pill-group">
+          <button
+            type="button"
+            class="segmented-pill-btn"
+            :class="{ active: twMode === 'twp' }"
+            title="台灣正體＋慣用語（如：軟件➔軟體）"
+            @click="setTwMode('twp')"
+          >
+            <span>台灣詞彙</span>
+          </button>
+          <button
+            type="button"
+            class="segmented-pill-btn"
+            :class="{ active: twMode === 'tw' }"
+            title="僅轉台灣正體字形，不改動既有詞彙"
+            @click="setTwMode('tw')"
+          >
+            <span>純字形</span>
+          </button>
+        </div>
       </div>
 
       <!-- 視圖切換 (View Switch Tabs) -->

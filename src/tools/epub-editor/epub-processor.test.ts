@@ -69,7 +69,7 @@ async function createSampleEpubBuffer(options?: { simplifiedHref?: boolean; epub
 </body>
 </html>`);
   zip.file('OEBPS/Text/ch2.xhtml', `<?xml version="1.0" encoding="utf-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Chapter 2</title></head><body><p>第二章正文</p></body></html>`);
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Chapter 2</title></head><body><p>第二章正文：那些包围的士兵看着摩托车的士和出租车。</p></body></html>`);
 
   return zip.generateAsync({ type: 'arraybuffer' });
 }
@@ -121,6 +121,7 @@ describe('epub-processor', () => {
     const opf = await outZip.files['OEBPS/content.opf'].async('string');
     const ncx = await outZip.files['OEBPS/toc.ncx'].async('string');
     const ch1 = await outZip.files['OEBPS/Text/软件说明.xhtml'].async('string');
+    const ch2 = await outZip.files['OEBPS/Text/ch2.xhtml'].async('string');
 
     // Metadata updated
     expect(opf).toContain('<dc:title>自訂新書名</dc:title>');
@@ -140,6 +141,8 @@ describe('epub-processor', () => {
     expect(ch1).toContain('src="../Images/软件图.jpg"');
     expect(ch1).toContain('id="软件标题"');
     expect(ch1).toContain('const software = "软件";');
+    expect(ch2).toContain('那些包圍的士兵看著摩托車的士和計程車。');
+    expect(ch2).not.toContain('計程車兵');
   });
 
   it('supports vertical + pageProgressionDirection="ltr" while keeping primary-writing-mode="vertical-rl" and adding html lang', async () => {

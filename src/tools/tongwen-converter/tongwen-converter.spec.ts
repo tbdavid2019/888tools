@@ -128,6 +128,16 @@ describe('TongWen Converter using OpenCC', () => {
   it('should convert "问卷" to "問卷" (phrase override)', async () => {
     expect(convertOpenCC('问卷', 's2t')).toBe('問卷');
   });
+
+  it('should not misconvert 的士 inside phrases like 的士兵/的士林/的士气/的士官/摩托车的士 in twp mode', () => {
+    expect(convertOpenCC('一群的士兵', 's2t')).toBe('一群的士兵');
+    expect(convertOpenCC('那些包围的士兵离他非常近', 's2twp')).toBe('那些包圍的士兵離他非常近');
+    expect(convertOpenCC('的士林 的士气 的士官 摩托车的士', 's2twp')).toBe('的士林 的士氣 的士官 摩托車的士');
+    // Unambiguous 出租车 -> 計程車 remains intact in twp
+    expect(convertOpenCC('坐出租车去见软件工程师', 's2twp')).toBe('坐計程車去見軟體工程師');
+    // Pure character mode (s2tw) keeps vocabulary unchanged
+    expect(convertOpenCC('坐出租车去见软件工程师，一群的士兵', 's2tw')).toBe('坐出租車去見軟件工程師，一群的士兵');
+  });
 });
 
 describe('tongwen-converter.vue Component', () => {
@@ -239,5 +249,22 @@ describe('tongwen-converter.vue Component', () => {
     expect(inputBoxes[0].props('value')).toBe('测试自动切页');
     expect(inputBoxes[1].props('value')).toBe('測試自動切頁');
     expect(mockMessage.success).toHaveBeenCalled();
+  });
+
+  it('switches between twp (台灣詞彙) and tw (純字形) in s2t mode', async () => {
+    const wrapper = createWrapper();
+    const inputBoxes = wrapper.findAllComponents(CInputTextStub);
+
+    inputBoxes[0].vm.$emit('update:value', '软件工程师看到一群的士兵和出租车');
+    await nextTick();
+    expect(inputBoxes[1].props('value')).toBe('軟體工程師看到一群的士兵和計程車');
+
+    const pureBtn = wrapper.findAll('button').find(b => b.text().includes('純字形'));
+    expect(pureBtn).toBeDefined();
+    await pureBtn!.trigger('click');
+    await nextTick();
+
+    expect(inputBoxes[1].props('value')).toBe('軟件工程師看到一群的士兵和出租車');
+    expect(safeStorage.getItem('tongwen-converter-tw-mode')).toBe('tw');
   });
 });

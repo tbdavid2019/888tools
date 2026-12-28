@@ -68,6 +68,7 @@ const textIndent = ref('two');
 
 // Conversion option
 const convertToTraditional = ref(true);
+const convertMode = ref<'twp' | 'tw'>('twp');
 
 // Export Progress State
 const isExporting = ref(false);
@@ -265,6 +266,7 @@ async function startExport() {
       chapters: chapters.value,
       cover: coverFile.value,
       convertToTraditional: convertToTraditional.value,
+      convertMode: convertMode.value,
       writingMode: writingMode.value,
       pageProgressionDirection: pageProgressionDirection.value,
       fontFamily: fontFamily.value,
@@ -493,12 +495,36 @@ function resetAll() {
               <span class="text-sm font-medium text-gray-700 dark:text-gray-300 block mb-1">作者</span>
               <n-input v-model:value="bookAuthor" placeholder="例如：羅貫中" size="large" />
             </div>
-            <div class="p-3 bg-blue-50 dark:bg-zinc-800 rounded-lg border border-blue-100 dark:border-zinc-700 flex items-center justify-between">
-              <div>
-                <span class="font-medium text-sm text-blue-900 dark:text-blue-200">簡繁字體詞彙轉換</span>
-                <p class="text-xs text-blue-700 dark:text-blue-300 mt-0.5">採用滿血 OpenCC 詞彙庫，轉換更精準 (軟體/軟件、信息/訊息)</p>
+            <div class="p-3 bg-blue-50 dark:bg-zinc-800 rounded-lg border border-blue-100 dark:border-zinc-700 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <div>
+                  <span class="font-medium text-sm text-blue-900 dark:text-blue-200">簡繁字體詞彙轉換</span>
+                  <p class="text-xs text-blue-700 dark:text-blue-300 mt-0.5">採用滿血 OpenCC 詞彙庫，轉換更精準 (軟體/軟件、信息/訊息)</p>
+                </div>
+                <n-checkbox v-slot:trigger v-model:checked="convertToTraditional" />
               </div>
-              <n-checkbox v-slot:trigger v-model:checked="convertToTraditional" />
+              <div v-if="convertToTraditional" class="flex gap-2 pt-1 border-t border-blue-100/80 dark:border-zinc-700">
+                <button
+                  type="button"
+                  class="flex-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors"
+                  :class="convertMode === 'twp'
+                    ? 'bg-blue-600 text-white dark:bg-blue-500'
+                    : 'bg-white/80 text-blue-900 hover:bg-white dark:bg-zinc-900/60 dark:text-zinc-200'"
+                  @click="convertMode = 'twp'"
+                >
+                  繁體＋台灣詞彙 (twp)
+                </button>
+                <button
+                  type="button"
+                  class="flex-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors"
+                  :class="convertMode === 'tw'
+                    ? 'bg-blue-600 text-white dark:bg-blue-500'
+                    : 'bg-white/80 text-blue-900 hover:bg-white dark:bg-zinc-900/60 dark:text-zinc-200'"
+                  @click="convertMode = 'tw'"
+                >
+                  繁體純字形，不改詞 (s2tw)
+                </button>
+              </div>
             </div>
           </div>
         </div>
