@@ -27,7 +27,7 @@
       "glob": "14.0.6",
       "cross-spawn": "7.1.1",
       "terser": "5.51.3",
-      "node-forge": "1.4.4",
+      "node-forge": "1.5.0",
       "semver@6": "^6.3.2",
       "semver@7": "^7.8.6"
     },
@@ -121,7 +121,7 @@
     "monaco-editor": "^0.57.0",
     "naive-ui": "^2.45.3",
     "netmask": "^2.1.1",
-    "node-forge": "^1.4.4",
+    "node-forge": "^1.5.0",
     "onnxruntime-web": "^1.21.0",
     "opencc-js": "^1.4.2",
     "oui-data": "^2.1.60",

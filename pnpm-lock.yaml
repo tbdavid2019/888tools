@@ -20,7 +20,7 @@ overrides:
   glob: 14.0.6
   cross-spawn: 7.1.1
   terser: 5.51.3
-  node-forge: 1.4.4
+  node-forge: 1.5.0
   semver@6: ^6.3.2
   semver@7: ^7.8.6
 
@@ -206,8 +206,8 @@ importers:
         specifier: ^2.1.1
         version: 2.1.1
       node-forge:
-        specifier: 1.4.4
-        version: 1.4.4
+        specifier: 1.5.0
+        version: 1.5.0
       onnxruntime-web:
         specifier: ^1.21.0
         version: 1.21.0
@@ -5271,8 +5271,8 @@ packages:
       encoding:
         optional: true
 
-  node-forge@1.4.4:
-    resolution: {integrity: sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==}
+  node-forge@1.5.0:
+    resolution: {integrity: sha512-tgu4P1sZf7VLoFb6MYApMTG1R2wEItBN7GFtY180fgwO7ePGH7yIzRK97YsRiRJJZZTwEFOHnz+naCvz8DJgMQ==}
     engines: {node: '>= 6.13.0'}
 
   node-releases@2.0.60:
@@ -12147,7 +12147,7 @@ snapshots:
     dependencies:
       whatwg-url: 5.0.0
 
-  node-forge@1.4.4: {}
+  node-forge@1.5.0: {}
 
   node-releases@2.0.60: {}
 
@@ -12391,7 +12391,7 @@ snapshots:
     dependencies:
       base64-js: 1.5.1
       ieee754: 1.2.1
-      node-forge: 1.4.4
+      node-forge: 1.5.0
 
   pdfjs-dist@6.5.438:
     optionalDependencies:
