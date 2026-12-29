@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## Version 2026.12.29
+
+### Dependencies
+- **Node.js 執行環境 (`26.13.1` → `26.15.1`)**：同步更新 `.nvmrc` 與 `Dockerfile`。
+- **PNPM 正式相依自動更新**：`@tiptap/pm` (`3.34.0` → `3.35.3`), `@tiptap/starter-kit` (`3.34.0` → `3.35.3`), `@tiptap/vue-3` (`3.34.0` → `3.35.3`), `@vueuse/core` (`15.0.0` → `15.1.0`), `@vueuse/router` (`15.0.0` → `15.1.0`), `@vueuse/shared` (`15.0.0` → `15.1.0`), `@huggingface/transformers` (`4.3.2` → `4.4.0`), `@tabler/icons-vue` (`3.52.0` → `3.63.0`), `@unhead/vue` (`3.4.3` → `3.5.5`), `colord` (`2.13.0` → `2.14.1`), `cronstrue` (`3.41.0` → `3.71.0`), `dompurify` (`3.5.1` → `3.5.2`), `figlet` (`1.12.0` → `1.13.2`), `highlight.js` (`11.12.0` → `11.13.0`), `html5-qrcode` (`2.3.8` → `2.3.9`), `ibantools` (`4.5.4` → `4.5.7`), `js-base64` (`3.9.6` → `3.9.11`), `libphonenumber-js` (`1.13.16` → `1.13.19`), `markdown-it` (`15.0.3` → `15.2.2`), `marked` (`18.2.1` → `18.4.4`), `mathjs` (`15.2.0` → `15.3.0`), `netmask` (`2.1.1` → `2.1.3`), `node-forge` (`1.4.4` → `1.6.0`), `onnxruntime-web` (`1.21.0` → `1.31.1`), `oui-data` (`2.1.60` → `2.1.89`), `pinia` (`4.1.0` → `4.1.1`), `sql-formatter` (`15.9.0` → `15.10.1`), `ua-parser-js` (`2.0.10` → `2.0.11`), `vue` (`3.5.45` → `3.5.48`), `vue-i18n` (`11.4.27` → `11.7.2`), `vue-router` (`5.5.1` → `5.7.7`), `xml-formatter` (`3.7.1` → `3.8.1`)。
+- **PNPM 開發相依自動更新**：`@intlify/unplugin-vue-i18n` (`11.2.8` → `11.3.0`), `@playwright/test` (`1.65.1` → `1.66.1`), `@types/lodash` (`4.17.27` → `4.17.28`), `@types/netmask` (`2.0.6` → `2.1.1`), `@types/node` (`26.6.6` → `26.6.12`), `@unocss/eslint-config` (`66.13.0` → `66.15.0`), `@vitejs/plugin-vue` (`6.0.11` → `6.1.2`), `@vitejs/plugin-vue-jsx` (`5.1.6` → `5.1.8`), `@vue/compiler-sfc` (`3.5.45` → `3.5.48`), `@vue/runtime-dom` (`3.5.45` → `3.5.48`), `eslint` (`10.15.0` → `10.17.0`), `jsdom` (`31.0.1` → `31.3.0`), `prettier` (`3.10.1` → `3.10.3`), `unocss` (`66.13.0` → `66.15.0`), `unplugin-icons` (`24.0.0` → `24.0.1`), `vite` (`8.3.8` → `8.4.6`), `vitest` (`5.1.0` → `5.1.2`), `vue-tsc` (`3.3.14` → `3.4.5`)。
+- **PNPM overrides 自動更新**：`tar` (`8.1.10` → `8.2.3`), `ip-address` (`10.7.4` → `10.7.8`), `zod` (`4.6.6` → `4.6.7`), `minimatch` (`11.0.10` → `11.0.30`), `dompurify` (`3.5.1` → `3.5.2`), `katex` (`0.19.1` → `0.19.4`), `@intlify/shared` (`11.4.27` → `11.7.2`), `@intlify/core-base` (`11.4.27` → `11.7.2`), `terser` (`5.51.3` → `5.51.4`), `node-forge` (`1.4.4` → `1.6.0`)。
+
 ## Version 2026.12.26
 
 ### Bug Fixes
