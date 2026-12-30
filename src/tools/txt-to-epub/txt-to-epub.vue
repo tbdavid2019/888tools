@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
+import { useStorage } from '@vueuse/core';
 import { useMessage } from 'naive-ui';
 import { translate } from '@/plugins/i18n.plugin';
 import { useCopy } from '@/composable/copy';
@@ -68,7 +69,10 @@ const textIndent = ref('two');
 
 // Conversion option
 const convertToTraditional = ref(true);
-const convertMode = ref<'twp' | 'tw'>('twp');
+const convertMode = useStorage<'twp' | 'tw'>('txt-to-epub-convert-mode', 'twp');
+if (convertMode.value !== 'twp' && convertMode.value !== 'tw') {
+  convertMode.value = 'twp';
+}
 
 // Export Progress State
 const isExporting = ref(false);
@@ -503,10 +507,11 @@ function resetAll() {
                 </div>
                 <n-checkbox v-slot:trigger v-model:checked="convertToTraditional" />
               </div>
-              <div v-if="convertToTraditional" class="flex gap-2 pt-1 border-t border-blue-100/80 dark:border-zinc-700">
+              <div v-if="convertToTraditional" class="flex flex-wrap gap-2 pt-1 border-t border-blue-100/80 dark:border-zinc-700">
                 <button
                   type="button"
                   class="flex-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors"
+                  :aria-pressed="convertMode === 'twp'"
                   :class="convertMode === 'twp'
                     ? 'bg-blue-600 text-white dark:bg-blue-500'
                     : 'bg-white/80 text-blue-900 hover:bg-white dark:bg-zinc-900/60 dark:text-zinc-200'"
@@ -517,6 +522,7 @@ function resetAll() {
                 <button
                   type="button"
                   class="flex-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors"
+                  :aria-pressed="convertMode === 'tw'"
                   :class="convertMode === 'tw'
                     ? 'bg-blue-600 text-white dark:bg-blue-500'
                     : 'bg-white/80 text-blue-900 hover:bg-white dark:bg-zinc-900/60 dark:text-zinc-200'"

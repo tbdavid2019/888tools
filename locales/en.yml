@@ -639,6 +639,11 @@ tools:
     directions:
       s2t: Simplified to Traditional
       t2s: Traditional to Simplified
+    twMode:
+      twp: Taiwan Phrases
+      twpTitle: Taiwan Traditional Chinese with regional phrases (e.g. 軟件 -> 軟體)
+      tw: Characters Only
+      twTitle: Convert characters only without rewriting existing phrases
     directionLabel: Direction
     inputLabel: Source text
     outputLabel: Converted text

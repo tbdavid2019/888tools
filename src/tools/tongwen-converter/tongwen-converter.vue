@@ -232,19 +232,21 @@ async function handleCopyOutput() {
             type="button"
             class="segmented-pill-btn"
             :class="{ active: twMode === 'twp' }"
-            title="台灣正體＋慣用語（如：軟件➔軟體）"
+            :aria-pressed="twMode === 'twp'"
+            :title="translate('tools.tongwen-converter.twMode.twpTitle')"
             @click="setTwMode('twp')"
           >
-            <span>台灣詞彙</span>
+            <span>{{ translate('tools.tongwen-converter.twMode.twp') }}</span>
           </button>
           <button
             type="button"
             class="segmented-pill-btn"
             :class="{ active: twMode === 'tw' }"
-            title="僅轉台灣正體字形，不改動既有詞彙"
+            :aria-pressed="twMode === 'tw'"
+            :title="translate('tools.tongwen-converter.twMode.twTitle')"
             @click="setTwMode('tw')"
           >
-            <span>純字形</span>
+            <span>{{ translate('tools.tongwen-converter.twMode.tw') }}</span>
           </button>
         </div>
       </div>

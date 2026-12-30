@@ -1,6 +1,7 @@
 import type { ConverterFunction, DictGroup, DictLike, LocalePreset } from 'opencc-js/core';
 import { ConverterBuilder } from 'opencc-js/core';
-import * as Locale from 'opencc-js/preset';
+import * as cn2tPreset from 'opencc-js/preset/cn2t';
+import * as t2cnPreset from 'opencc-js/preset/t2cn';
 
 export type OpenCCDirection = 's2t' | 't2s' | 's2twp' | 's2tw';
 
@@ -36,23 +37,35 @@ let t2sConverter: ConverterFunction | null = null;
 
 function getConverterBuilder() {
   if (!safeConverterFactory) {
-    const rawLocale = Locale as unknown as LocalePreset;
-    const rawS2twp = rawLocale.configs?.s2twp;
+    const cn2t = cn2tPreset as unknown as LocalePreset;
+    const t2cn = t2cnPreset as unknown as LocalePreset;
+    const rawS2twp = cn2t.configs?.s2twp;
+    const rawS2tw = cn2t.configs?.s2tw;
+    const rawTw2s = t2cn.configs?.tw2s;
+    const configs: NonNullable<LocalePreset['configs']> = {};
+    if (rawS2tw) {
+      configs.s2tw = rawS2tw;
+    }
+    if (rawTw2s) {
+      configs.tw2s = rawTw2s;
+    }
+    if (rawS2twp) {
+      configs.s2twp = {
+        ...rawS2twp,
+        conversionChain: rawS2twp.conversionChain.map(filterUnsafeTwpGroup),
+      };
+    }
     const safeLocale: LocalePreset = {
-      ...rawLocale,
-      to: {
-        ...rawLocale.to,
-        twp: rawLocale.to.twp.map(filterUnsafeTwpGroup),
+      from: {
+        cn: cn2t.from.cn,
+        tw: t2cn.from.tw,
       },
-      configs: rawLocale.configs && rawS2twp
-        ? {
-            ...rawLocale.configs,
-            s2twp: {
-              ...rawS2twp,
-              conversionChain: rawS2twp.conversionChain.map(filterUnsafeTwpGroup),
-            },
-          }
-        : rawLocale.configs,
+      to: {
+        cn: t2cn.to.cn,
+        tw: cn2t.to.tw,
+        twp: cn2t.to.twp.map(filterUnsafeTwpGroup),
+      },
+      configs,
     };
     safeConverterFactory = ConverterBuilder(safeLocale);
   }

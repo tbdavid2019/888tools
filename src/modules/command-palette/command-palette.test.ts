@@ -199,6 +199,41 @@ describe('commandPalette IME guard', () => {
     await wrapper.vm.$nextTick();
     expect(wrapper.find('.palette-modal-stub').exists()).toBe(true);
 
+    // Close via Escape, then verify IME-composing Ctrl+K does not open, and normal Ctrl+K opens
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await wrapper.vm.$nextTick();
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', bubbles: true }));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.palette-modal-stub').exists()).toBe(false);
+
+    // Press Ctrl+K during IME composition: must NOT open modal
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'k',
+      ctrlKey: true,
+      isComposing: true,
+      bubbles: true,
+    }));
+    await wrapper.vm.$nextTick();
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'k', ctrlKey: true, bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control', bubbles: true }));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.palette-modal-stub').exists()).toBe(false);
+
+    // Press Ctrl+K normally: must open modal
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'k',
+      ctrlKey: true,
+      isComposing: false,
+      bubbles: true,
+    }));
+    await wrapper.vm.$nextTick();
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'k', ctrlKey: true, bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control', bubbles: true }));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.palette-modal-stub').exists()).toBe(true);
+
     wrapper.unmount();
   });
 });

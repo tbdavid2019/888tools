@@ -138,6 +138,18 @@ describe('TongWen Converter using OpenCC', () => {
     // Pure character mode (s2tw) keeps vocabulary unchanged
     expect(convertOpenCC('坐出租车去见软件工程师，一群的士兵', 's2tw')).toBe('坐出租車去見軟件工程師，一群的士兵');
   });
+
+  it('handles empty input, CJK compatibility normalization, and segmentation boundaries safely', () => {
+    expect(convertOpenCC('', 's2twp')).toBe('');
+    expect(convertOpenCC('', 's2tw')).toBe('');
+    expect(convertOpenCC('', 't2s')).toBe('');
+    // CJK Compatibility Ideograph 車 (U+F902) normalizes to 車
+    expect(convertOpenCC('汽車', 's2twp')).toBe('汽車');
+    // Unambiguous 出租车 -> 計程車, while 打的 and 的士 remain untouched without false soldier matches
+    expect(convertOpenCC('打的', 's2twp')).toBe('打的');
+    expect(convertOpenCC('的士', 's2twp')).toBe('的士');
+    expect(convertOpenCC('摩托车的士', 's2twp')).toBe('摩托車的士');
+  });
 });
 
 describe('tongwen-converter.vue Component', () => {
@@ -259,12 +271,17 @@ describe('tongwen-converter.vue Component', () => {
     await nextTick();
     expect(inputBoxes[1].props('value')).toBe('軟體工程師看到一群的士兵和計程車');
 
+    const twpBtn = wrapper.findAll('button').find(b => b.text().includes('台灣詞彙'));
     const pureBtn = wrapper.findAll('button').find(b => b.text().includes('純字形'));
+    expect(twpBtn?.attributes('aria-pressed')).toBe('true');
+    expect(pureBtn?.attributes('aria-pressed')).toBe('false');
     expect(pureBtn).toBeDefined();
     await pureBtn!.trigger('click');
     await nextTick();
 
     expect(inputBoxes[1].props('value')).toBe('軟件工程師看到一群的士兵和出租車');
+    expect(twpBtn?.attributes('aria-pressed')).toBe('false');
+    expect(pureBtn?.attributes('aria-pressed')).toBe('true');
     expect(safeStorage.getItem('tongwen-converter-tw-mode')).toBe('tw');
   });
 });

@@ -33,6 +33,7 @@ const {
 } = useImeComposition();
 
 let ignoreEscapeKey = false;
+let ignoreShortcutKey = false;
 const keys = useMagicKeys({
   passive: false,
   onEventFired(e) {
@@ -46,16 +47,22 @@ const keys = useMagicKeys({
       return;
     }
 
-    if (shouldIgnoreKeydown(e)) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (e.type === 'keydown') {
+        ignoreShortcutKey = shouldIgnoreKeydown(e);
+        if (ignoreShortcutKey) {
+          return;
+        }
+        e.preventDefault();
+      }
+      else if (e.type === 'keyup') {
+        ignoreShortcutKey = false;
+      }
       return;
     }
 
-    if (e.ctrlKey && e.key === 'k' && e.type === 'keydown') {
-      e.preventDefault();
-    }
-
-    if (e.metaKey && e.key === 'k' && e.type === 'keydown') {
-      e.preventDefault();
+    if (shouldIgnoreKeydown(e)) {
+      return;
     }
   },
 });
@@ -64,17 +71,18 @@ whenever(isModalOpen, () => inputRef.value?.focus());
 watch(isModalOpen, (opened) => {
   if (!opened) {
     ignoreEscapeKey = false;
+    ignoreShortcutKey = false;
     resetIme();
   }
 });
 
 whenever(keys.ctrl_k, () => {
-  if (!isComposing.value) {
+  if (!isComposing.value && !ignoreShortcutKey) {
     open();
   }
 });
 whenever(keys.meta_k, () => {
-  if (!isComposing.value) {
+  if (!isComposing.value && !ignoreShortcutKey) {
     open();
   }
 });
