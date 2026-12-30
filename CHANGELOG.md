@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## Version 2026.12.30
+
+### Security
+- **domutils 安全警示修復**：以 pnpm `overrides` 將傳遞相依 `domutils`（經 `svgo` → `css-select` 5.2.2）強制升至 `4.1.0`，清除 Dependabot 警示 GHSA-42h4-gpjh-8xhf、GHSA-pvqx-4ghw-x6gp、GHSA-qx47-vpjg-465w。新增 `patches/css-select@5.2.2.patch`（pnpm `patchedDependencies`），將 domutils 4.x 移除、css-select 預設 adapter 仍需要的 `isTag`（來自 `domhandler`）補回，涵蓋其 CJS 與 ESM 兩種 build，乾淨安裝時自動套用。
+
 ## Version 2026.12.29
 
 ### Dependencies
